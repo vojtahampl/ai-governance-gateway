@@ -625,14 +625,27 @@ async def chat_completions(
                 },
             )
 
-        # 4b. DLP scan — data loss prevention on outbound content (DB-backed with env fallback)
-        from app.dlp.detector import scan_text_async
-        from app.dlp.policy import evaluate_async
+        # 4b. DLP scan — regex + any configured external detectors (PoC: pluggable
+        # detector interface, app/dlp/detectors.py). A fail-closed external
+        # detector that cannot produce a verdict blocks the request.
+        from app.dlp.detector import ScanResult
+        from app.dlp.detectors import DlpUnavailableError, scan_all
+        from app.dlp.policy import DlpVerdict, evaluate_async
 
         provider_type = _dlp_provider_type(model_config.provider)
         prompt_text = " ".join(m.content for m in body.messages)  # scan all roles (FIND-004)
-        dlp_scan = await scan_text_async(prompt_text, location="prompt", db=db)
-        dlp_verdict = await evaluate_async([dlp_scan], provider_type=provider_type, db=db)
+        try:
+            dlp_scan = await scan_all(prompt_text, location="prompt", db=db)
+            dlp_verdict = await evaluate_async([dlp_scan], provider_type=provider_type, db=db)
+        except DlpUnavailableError as _dlp_exc:
+            dlp_scan = ScanResult(location="prompt")  # nothing scanned; the block is the point
+            dlp_verdict = DlpVerdict(
+                action="BLOCK",
+                categories=["DLP_UNAVAILABLE"],
+                message_code="DLP_BLOCK",
+                source="prompt",
+                details={"reason": "external DLP detector unavailable (fail-closed)"},
+            )
 
         # Track DLP hits (fire-and-forget, async)
         if dlp_scan.findings:
