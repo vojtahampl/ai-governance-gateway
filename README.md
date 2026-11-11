@@ -84,6 +84,51 @@ around.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    admin["Admin / operator<br/>(human)"]
+    app["API client app<br/>(machine)"]
+
+    subgraph identity["Identity and access"]
+        proxy["oauth2-proxy<br/>OIDC Authorization Code"]
+        idp[("Your IdP<br/>Entra / Keycloak / Okta")]
+    end
+
+    subgraph gw["AI Governance Gateway"]
+        authz["AuthZ<br/>SSO roles / HMAC API key / scope"]
+        rl["Rate limit + token budget"]
+        dlp["DLP + prompt-injection scan"]
+        pol{"Policy<br/>allow / warn / block"}
+        route["Provider adapter + failover"]
+        out["Output validation"]
+        audit["Tamper-evident audit chain"]
+        comp["Compliance API<br/>DSAR / ROPA / DPIA / breach / DORA"]
+        ui["Admin UI (SPA)"]
+        feed["Signed posture feed"]
+    end
+
+    redis[("Redis<br/>limits / sessions")]
+    pg[("PostgreSQL<br/>audit / usage / config")]
+    prov["LLM providers<br/>OpenAI / Anthropic / Azure / Ollama"]
+    siem["SIEM<br/>webhook / syslog / HEC / Sentinel"]
+    spm["agentspm<br/>(see pairing below)"]
+
+    admin --> proxy --> idp
+    proxy -->|"email + JWT"| authz
+    app -->|"Bearer API key"| authz
+    authz --> ui
+    authz --> comp
+    authz --> rl --> dlp --> pol
+    pol -->|"allow"| route --> prov
+    prov --> out --> audit
+    pol -->|"block"| audit
+    rl -.- redis
+    audit -.- pg
+    comp -.- pg
+    audit ==>|"alerts"| siem
+    feed ==>|"posture-reader scope"| spm
+```
+
 ### Adapter pattern
 
 Adding a new LLM provider is one adapter file (113–203 LOC today —
@@ -166,6 +211,34 @@ posture feed; agentspm reads it — plus your IdP — into an asset graph and
 evidence-grade posture reports. Each stands alone; the pairing is a
 versioned, sha256-pinned HTTP contract (`contracts/agentspm/`), not a
 dependency.
+
+```mermaid
+flowchart TB
+    users["Users / apps / agents"]
+    providers["LLM providers"]
+    siem["SIEM"]
+    idp[("Your IdP — Entra")]
+    git[("Git hosting")]
+    dpo["Security team / DPO"]
+
+    subgraph A["Runtime enforcement — ai-governance-gateway"]
+        gw["Gateway<br/>SSO / DLP / policy / audit"]
+    end
+    subgraph B["Posture + evidence — agentspm (CLI, zero-infra)"]
+        spm["agentspm<br/>asset graph / OPA / report"]
+    end
+
+    users -->|"governed LLM calls"| gw
+    gw -->|"LLM"| providers
+    gw -->|"alerts"| siem
+    gw ==>|"signed posture feed<br/>sha256-pinned HTTP contract"| spm
+    idp -->|"read-only"| spm
+    git -->|"read-only"| spm
+    spm -->|"posture report<br/>md / json / SARIF"| dpo
+```
+
+*Each product stands alone (0 cross-imports); the only coupling is the
+versioned, sha256-pinned posture feed.*
 
 The gateway gives the deployer **evidence material** for GDPR art. 30/35,
 AI Act art. 12/26(6) logging and art. 14 oversight — it does not make the
