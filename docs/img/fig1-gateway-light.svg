@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 560" width="1180" height="560" role="img" aria-label="The gateway authenticates humans through oauth2-proxy and machines through API keys, then runs each request through authorization, rate limiting, DLP and injection scanning, a policy decision, and a provider adapter, recording everything in a tamper-evident audit chain and emitting a signed posture feed."><style>text{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}.panel{fill:#ffffff;stroke:#dbe3e7;stroke-width:1}.zone{fill:#d4efea;opacity:.5;stroke:#0d9488;stroke-opacity:.5;stroke-width:1.2}.zone-spm{fill:#f7e6cd;opacity:.5;stroke:#b45309;stroke-opacity:.5;stroke-width:1.2}.zone-label{font-size:11px;letter-spacing:.12em;fill:#5c6f78}.n{stroke-width:1.6}.n-gw{fill:#d4efea;stroke:#0d9488}.n-spm{fill:#f7e6cd;stroke:#b45309}.n-neu{fill:#f3f6f7;stroke:#aebdc4}.n-store{fill:#f3f6f7;stroke:#aebdc4;stroke-dasharray:4 3}.t{font-size:13px;fill:#15262e;font-weight:600}.t-sub{font-size:10.5px;fill:#5c6f78}.e{fill:none;stroke:#aebdc4;stroke-width:1.7}.e-ok{stroke:#15803d}.e-block{stroke:#dc2626}.e-feed{stroke:#b45309;stroke-width:3}.e-dot{stroke-dasharray:4 4}.lbl{font-size:11px;fill:#5c6f78;paint-order:stroke;stroke:#ffffff;stroke-width:3.5;stroke-linejoin:round}.lbl-ok{fill:#15803d}.lbl-block{fill:#dc2626}.lbl-feed{fill:#b45309;font-weight:600}.mk-line{fill:#aebdc4}.mk-ok{fill:#15803d}.mk-block{fill:#dc2626}.mk-feed{fill:#b45309}.chip{stroke-width:1.4}.chip-ok{fill:#d9eede;stroke:#15803d}.chip-block{fill:#f7dada;stroke:#dc2626}.chip-unk{fill:#f3f6f7;stroke:#5c6f78}.tx-ok{fill:#15803d}.tx-block{fill:#dc2626}.tx-unk{fill:#5c6f78}</style><rect class="panel" x="0" y="0" width="1180" height="560" rx="18"/>
+        <defs>
+          <marker id="a1-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-line"/></marker>
+          <marker id="a1-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ok"/></marker>
+          <marker id="a1-block" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-block"/></marker>
+          <marker id="a1-feed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-feed"/></marker>
+        </defs>
+
+        <!-- gateway zone -->
+        <rect class="zone" x="18" y="300" width="872" height="242" rx="16"/>
+        <text class="zone-label" x="36" y="324">AI Governance Gateway · request pipeline</text>
+
+        <!-- callers + identity -->
+        <g><rect class="n n-neu" rx="11" x="40" y="40" width="160" height="58"/><text class="t" x="120" y="63" text-anchor="middle">Admin</text><text class="t-sub" x="120" y="80" text-anchor="middle">human · browser</text></g>
+        <g><rect class="n n-neu" rx="11" x="40" y="150" width="160" height="58"/><text class="t" x="120" y="173" text-anchor="middle">API client</text><text class="t-sub" x="120" y="190" text-anchor="middle">machine</text></g>
+        <g><rect class="n n-gw" rx="11" x="268" y="40" width="168" height="58"/><text class="t" x="352" y="63" text-anchor="middle">oauth2-proxy</text><text class="t-sub" x="352" y="80" text-anchor="middle">OIDC auth code</text></g>
+        <g><rect class="n n-neu" rx="11" x="268" y="150" width="168" height="58"/><text class="t" x="352" y="173" text-anchor="middle">Your IdP</text><text class="t-sub" x="352" y="190" text-anchor="middle">Entra · Keycloak · Okta</text></g>
+
+        <!-- pipeline -->
+        <g><rect class="n n-gw" rx="11" x="40" y="356" width="150" height="58"/><text class="t" x="115" y="379" text-anchor="middle">AuthZ</text><text class="t-sub" x="115" y="396" text-anchor="middle">roles · key · scope</text></g>
+        <g><rect class="n n-gw" rx="11" x="210" y="356" width="150" height="58"/><text class="t" x="285" y="379" text-anchor="middle">Rate limit</text><text class="t-sub" x="285" y="396" text-anchor="middle">+ token budget</text></g>
+        <g><rect class="n n-gw" rx="11" x="380" y="356" width="150" height="58"/><text class="t" x="455" y="379" text-anchor="middle">DLP + injection</text><text class="t-sub" x="455" y="396" text-anchor="middle">scan</text></g>
+        <g><rect class="n n-gw" rx="11" x="550" y="356" width="150" height="58"/><text class="t" x="625" y="379" text-anchor="middle">Policy</text><text class="t-sub" x="625" y="396" text-anchor="middle">allow · warn · block</text></g>
+        <g><rect class="n n-gw" rx="11" x="720" y="356" width="150" height="58"/><text class="t" x="795" y="379" text-anchor="middle">Provider adapter</text><text class="t-sub" x="795" y="396" text-anchor="middle">+ failover</text></g>
+
+        <!-- bottom row inside zone -->
+        <g><rect class="n n-store" rx="11" x="40" y="470" width="150" height="46"/><text class="t" x="115" y="498" text-anchor="middle">PostgreSQL</text></g>
+        <g><rect class="n n-store" rx="11" x="210" y="470" width="150" height="46"/><text class="t" x="285" y="498" text-anchor="middle">Redis</text></g>
+        <g><rect class="n n-gw" rx="11" x="380" y="470" width="320" height="46"/><text class="t" x="540" y="492" text-anchor="middle">Tamper-evident audit chain</text><text class="t-sub" x="540" y="507" text-anchor="middle">hash-linked · HMAC checkpoints</text></g>
+        <g><rect class="n n-neu" rx="11" x="720" y="470" width="150" height="46"/><text class="t" x="795" y="492" text-anchor="middle">Admin UI</text><text class="t-sub" x="795" y="507" text-anchor="middle">+ Compliance API</text></g>
+
+        <!-- right column -->
+        <g><rect class="n n-gw" rx="11" x="952" y="40" width="190" height="58"/><text class="t" x="1047" y="63" text-anchor="middle">Signed posture feed</text><text class="t-sub" x="1047" y="80" text-anchor="middle">DSAR · ROPA · DPIA</text></g>
+        <g><rect class="n n-spm" rx="11" x="952" y="150" width="190" height="58"/><text class="t" x="1047" y="173" text-anchor="middle">agentspm</text><text class="t-sub" x="1047" y="190" text-anchor="middle">reads it — see fig 3</text></g>
+        <g><rect class="n n-neu" rx="11" x="952" y="356" width="190" height="58"/><text class="t" x="1047" y="379" text-anchor="middle">LLM providers</text><text class="t-sub" x="1047" y="396" text-anchor="middle">OpenAI · Anthropic · Azure</text></g>
+        <g><rect class="n n-neu" rx="11" x="952" y="470" width="190" height="46"/><text class="t" x="1047" y="492" text-anchor="middle">SIEM</text><text class="t-sub" x="1047" y="507" text-anchor="middle">syslog · HEC · Sentinel</text></g>
+
+        <!-- edges: identity -->
+        <path class="e" d="M200,69 L268,69" marker-end="url(#a1-line)"/>
+        <text class="lbl" x="234" y="62" text-anchor="middle">login</text>
+        <path class="e" d="M352,98 L352,150" marker-end="url(#a1-line)"/>
+        <text class="lbl" x="352" y="128" text-anchor="middle">OIDC</text>
+        <path class="e" d="M352,98 C352,250 150,250 115,356" marker-end="url(#a1-line)"/>
+        <text class="lbl" x="250" y="250" text-anchor="middle">email + JWT</text>
+        <path class="e" d="M120,208 C120,270 115,300 115,356" marker-end="url(#a1-line)"/>
+        <text class="lbl" x="92" y="300" text-anchor="middle">API key</text>
+
+        <!-- pipeline chain -->
+        <path class="e" d="M190,385 L210,385" marker-end="url(#a1-line)"/>
+        <path class="e" d="M360,385 L380,385" marker-end="url(#a1-line)"/>
+        <path class="e" d="M530,385 L550,385" marker-end="url(#a1-line)"/>
+        <path class="e e-ok" d="M700,385 L720,385" marker-end="url(#a1-ok)"/>
+        <text class="lbl lbl-ok" x="710" y="349" text-anchor="middle">allow</text>
+
+        <!-- policy block -> audit -->
+        <path class="e e-block" d="M625,414 C625,445 560,452 540,470" marker-end="url(#a1-block)"/>
+        <text class="lbl lbl-block" x="590" y="452" text-anchor="middle">block</text>
+        <!-- provider -> audit (logged) -->
+        <path class="e" d="M795,414 C795,445 700,450 680,470" marker-end="url(#a1-line)"/>
+        <text class="lbl" x="770" y="452" text-anchor="middle">logged</text>
+
+        <!-- route -> providers -->
+        <path class="e" d="M870,385 L952,385" marker-end="url(#a1-line)"/>
+        <text class="lbl" x="911" y="378" text-anchor="middle">LLM</text>
+        <!-- audit -> siem -->
+        <path class="e" d="M700,493 L952,493" marker-end="url(#a1-line)"/>
+        <text class="lbl" x="826" y="486" text-anchor="middle">alerts</text>
+
+        <!-- store links (dotted) -->
+        <path class="e e-dot" d="M285,414 L285,470"/>
+        <path class="e e-dot" d="M460,470 L420,446 L190,446 L155,470"/>
+        <!-- authz -> admin surfaces (dotted) -->
+        <path class="e e-dot" d="M150,414 C150,450 700,452 740,470"/>
+
+        <!-- gateway -> posture feed -> agentspm -->
+        <path class="e e-feed" d="M890,340 C940,320 1000,200 1020,98" marker-end="url(#a1-feed)"/>
+        <text class="lbl lbl-feed" x="1010" y="250" text-anchor="middle">emits</text>
+        <path class="e e-feed" d="M1047,98 L1047,150" marker-end="url(#a1-feed)"/>
+        <text class="lbl lbl-feed" x="1047" y="128" text-anchor="middle">posture-reader scope</text>
+      </svg>

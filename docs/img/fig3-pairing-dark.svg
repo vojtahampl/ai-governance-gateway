@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" role="img" aria-label="Users call the gateway, which routes to LLM providers and alerts a SIEM. The gateway emits a signed, sha256-pinned posture feed that agentspm consumes, alongside read-only reads from your IdP and git, producing a posture report for the security team. Each product stands alone with zero cross-imports."><style>text{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}.panel{fill:#15232a;stroke:#243841;stroke-width:1}.zone{fill:#10332f;opacity:.5;stroke:#2dd4bf;stroke-opacity:.5;stroke-width:1.2}.zone-spm{fill:#3a2b12;opacity:.5;stroke:#f59e0b;stroke-opacity:.5;stroke-width:1.2}.zone-label{font-size:11px;letter-spacing:.12em;fill:#93a7b0}.n{stroke-width:1.6}.n-gw{fill:#10332f;stroke:#2dd4bf}.n-spm{fill:#3a2b12;stroke:#f59e0b}.n-neu{fill:#1b2c34;stroke:#3f565f}.n-store{fill:#1b2c34;stroke:#3f565f;stroke-dasharray:4 3}.t{font-size:13px;fill:#e7eff2;font-weight:600}.t-sub{font-size:10.5px;fill:#93a7b0}.e{fill:none;stroke:#3f565f;stroke-width:1.7}.e-ok{stroke:#4ade80}.e-block{stroke:#f87171}.e-feed{stroke:#f59e0b;stroke-width:3}.e-dot{stroke-dasharray:4 4}.lbl{font-size:11px;fill:#93a7b0;paint-order:stroke;stroke:#15232a;stroke-width:3.5;stroke-linejoin:round}.lbl-ok{fill:#4ade80}.lbl-block{fill:#f87171}.lbl-feed{fill:#f59e0b;font-weight:600}.mk-line{fill:#3f565f}.mk-ok{fill:#4ade80}.mk-block{fill:#f87171}.mk-feed{fill:#f59e0b}.chip{stroke-width:1.4}.chip-ok{fill:#12331f;stroke:#4ade80}.chip-block{fill:#3a1a1a;stroke:#f87171}.chip-unk{fill:#1b2c34;stroke:#93a7b0}.tx-ok{fill:#4ade80}.tx-block{fill:#f87171}.tx-unk{fill:#93a7b0}</style><rect class="panel" x="0" y="0" width="900" height="440" rx="18"/>
+        <defs>
+          <marker id="a3-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-line"/></marker>
+          <marker id="a3-feed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-feed"/></marker>
+        </defs>
+
+        <rect class="zone" x="300" y="40" width="250" height="110" rx="16"/>
+        <text class="zone-label" x="316" y="62">runtime enforcement</text>
+        <rect class="zone-spm" x="300" y="300" width="250" height="110" rx="16"/>
+        <text class="zone-label" x="316" y="322">posture + evidence</text>
+
+        <g><rect class="n n-neu" rx="11" x="40" y="60" width="180" height="58"/><text class="t" x="130" y="83" text-anchor="middle">Users · apps · agents</text><text class="t-sub" x="130" y="100" text-anchor="middle">governed LLM calls</text></g>
+        <g><rect class="n n-gw" rx="11" x="320" y="74" width="210" height="62"/><text class="t" x="425" y="99" text-anchor="middle">ai-governance-gateway</text><text class="t-sub" x="425" y="116" text-anchor="middle">SSO · DLP · policy · audit</text></g>
+        <g><rect class="n n-neu" rx="11" x="660" y="48" width="200" height="54"/><text class="t" x="760" y="79" text-anchor="middle">LLM providers</text></g>
+        <g><rect class="n n-neu" rx="11" x="660" y="126" width="200" height="54"/><text class="t" x="760" y="157" text-anchor="middle">SIEM</text></g>
+
+        <g><rect class="n n-spm" rx="11" x="320" y="334" width="210" height="62"/><text class="t" x="425" y="359" text-anchor="middle">agentspm</text><text class="t-sub" x="425" y="376" text-anchor="middle">graph · OPA · report</text></g>
+        <g><rect class="n n-neu" rx="11" x="40" y="300" width="180" height="54"/><text class="t" x="130" y="331" text-anchor="middle">Your IdP · Entra</text></g>
+        <g><rect class="n n-neu" rx="11" x="40" y="372" width="180" height="54"/><text class="t" x="130" y="403" text-anchor="middle">Git hosting</text></g>
+        <g><rect class="n n-neu" rx="11" x="660" y="334" width="200" height="54"/><text class="t" x="760" y="365" text-anchor="middle">Security team / DPO</text></g>
+
+        <!-- edges -->
+        <path class="e" d="M220,96 C270,96 280,103 320,105" marker-end="url(#a3-line)"/>
+        <text class="lbl" x="268" y="90" text-anchor="middle">LLM calls</text>
+        <path class="e" d="M530,92 C590,80 620,76 660,75" marker-end="url(#a3-line)"/>
+        <text class="lbl" x="595" y="70" text-anchor="middle">LLM</text>
+        <path class="e" d="M530,118 C590,130 620,148 660,151" marker-end="url(#a3-line)"/>
+        <text class="lbl" x="595" y="148" text-anchor="middle">alerts</text>
+
+        <path class="e e-feed" d="M425,136 L425,334" marker-end="url(#a3-feed)"/>
+        <text class="lbl lbl-feed" x="425" y="238" text-anchor="middle">signed posture feed</text>
+        <text class="lbl lbl-feed" x="425" y="256" text-anchor="middle">sha256-pinned contract</text>
+
+        <path class="e" d="M220,322 C270,322 285,352 320,358" marker-end="url(#a3-line)"/>
+        <text class="lbl" x="266" y="330" text-anchor="middle">read-only</text>
+        <path class="e" d="M220,392 C270,392 285,374 320,368" marker-end="url(#a3-line)"/>
+        <path class="e" d="M530,365 L660,361" marker-end="url(#a3-line)"/>
+        <text class="lbl" x="595" y="356" text-anchor="middle">report</text>
+      </svg>
