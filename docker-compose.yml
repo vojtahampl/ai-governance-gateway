@@ -1,0 +1,337 @@
+# Rotace provozniho logu. Bez teto konfigurace rostou logy kontejneru bez
+# omezeni a pri `up -d` (recreate) zanikaji — "retence provozniho logu" tedy
+# neexistovala. Trvala retence patri do SIEM/kolektoru (viz alerting), tohle
+# drzi jen diskovy strop a kratkou historii na hostiteli.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "10"
+
+services:
+  gateway:
+    logging: *default-logging
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://gateway:${DB_PASSWORD}@postgres:5432/gateway
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+      - SECRET_KEY=${SECRET_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - ADMIN_UI_USERNAME=${ADMIN_UI_USERNAME:-admin}
+      - ADMIN_UI_PASSWORD_HASH=${ADMIN_UI_PASSWORD_HASH}
+      - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS}
+      # POVINNE. Endpoint /metrics je publikovany mimo identitni proxy, takze jeho
+      # autentizace stoji vyhradne na tomto tokenu. Od nasazeni fail-closed guardu
+      # (18. 10. 2026) plati: neuvedeni = telemetrie se NEVYDA (401), nikoli
+      # "telemetrie bez kontroly" -- to byl stav do te doby a tenhle komentar ho
+      # tvrdil i pote, co ho oprava vyvratila.
+      - METRICS_TOKEN=${METRICS_TOKEN}
+      - AUDIT_CHECKPOINT_KEY=${AUDIT_CHECKPOINT_KEY}
+      - AUDIT_CHECKPOINT_WEBHOOK=${AUDIT_CHECKPOINT_WEBHOOK:-}
+      - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
+      - AZURE_OPENAI_TENANT_ID=${AZURE_OPENAI_TENANT_ID:-}
+      - AZURE_OPENAI_CLIENT_ID=${AZURE_OPENAI_CLIENT_ID:-}
+      - AZURE_OPENAI_CLIENT_SECRET=${AZURE_OPENAI_CLIENT_SECRET:-}
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - GATEWAY_ADMIN_EMAILS=${GATEWAY_ADMIN_EMAILS}
+      # SSO_ISSUER tady 27. 10. 2026 CHYBEL, pritom v `.env` nastaveny byl: kontejner
+      # ho nevidel, takze overeni vydavatele tokenu bylo vypnute a aplikace to pri
+      # startu hlasila jako ERROR, ktereho si nikdo nevsiml. Tataz trida jako
+      # nepredavana telemetrie z 18. 10. Hlidá to `tests/test_env_passthrough.py`.
+      - SSO_ISSUER=${SSO_ISSUER:-}
+      - SSO_JWKS_URL=${SSO_JWKS_URL:-}
+      - SSO_AUDIENCE=${SSO_AUDIENCE:-}
+      - SSO_ROLES_CLAIM=${SSO_ROLES_CLAIM:-roles}
+      - POSTURE_SCOPE_CLAIM=${POSTURE_SCOPE_CLAIM:-scp}
+      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-}
+      - CONFIG_ENCRYPTION_KEY=${CONFIG_ENCRYPTION_KEY:-}
+      # Posture feedy pro agentspm (ADR-0002/0004). Bez predani do kontejneru
+      # by nastaveni v `.env` neplatilo — hlida tests/test_env_passthrough.py.
+      - POSTURE_NAMESPACE=${POSTURE_NAMESPACE:-gateway}
+      - POSTURE_AUDIENCE=${POSTURE_AUDIENCE:-}
+      - POSTURE_READER_TOKEN=${POSTURE_READER_TOKEN:-}
+      - POSTURE_SIGNING_KEY_B64=${POSTURE_SIGNING_KEY_B64:-}
+      - POSTURE_SIGNING_KID=${POSTURE_SIGNING_KID:-}
+      - AUDIT_HMAC_KEY=${AUDIT_HMAC_KEY:-}
+      - RUN_MIGRATIONS=${RUN_MIGRATIONS:-auto}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # 2026-10-27: ollama vypnuta (uvolneni 3G stropu na 3,7G stroji).
+      # ollama:
+      #   condition: service_started
+    volumes:
+      # Externi kotva auditniho retezce. Checkpointy musi prezit recreate
+      # kontejneru, jinak nejsou referencnim bodem k nicemu.
+      - gateway_checkpoints:/var/lib/gateway
+      - ./migrations:/app/migrations
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    networks:
+      - frontend
+      - backend
+      - inference
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1G
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+
+  oauth2-proxy:
+    logging: *default-logging
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5
+    ports:
+      - "127.0.0.1:4180:4180"
+    environment:
+      - OAUTH2_PROXY_PROVIDER=oidc
+      # Identity values come EXCLUSIVELY from .env — no tenant, client id or
+      # domain may live in this file (POZ-01). The :? form makes compose FAIL
+      # on startup when a value is missing, instead of booting a gateway whose
+      # SSO silently points nowhere.
+      - OAUTH2_PROXY_OIDC_ISSUER_URL=${OAUTH2_PROXY_OIDC_ISSUER_URL:?set your IdP issuer URL in .env (e.g. https://login.microsoftonline.com/<tenant-id>/v2.0)}
+      - OAUTH2_PROXY_CLIENT_ID=${OAUTH2_PROXY_CLIENT_ID:?set your OAuth client id in .env}
+      - OAUTH2_PROXY_CLIENT_SECRET=${OAUTH2_PROXY_CLIENT_SECRET:?set your OAuth client secret in .env}
+      - OAUTH2_PROXY_COOKIE_SECRET=${OAUTH2_PROXY_COOKIE_SECRET}
+      - OAUTH2_PROXY_COOKIE_SECURE=true
+      - OAUTH2_PROXY_COOKIE_HTTPONLY=true
+      - OAUTH2_PROXY_COOKIE_SAMESITE=lax
+      - OAUTH2_PROXY_COOKIE_NAME=_oauth2_proxy
+      - OAUTH2_PROXY_COOKIE_EXPIRE=2h
+      - OAUTH2_PROXY_COOKIE_REFRESH=1h30m
+      - OAUTH2_PROXY_EMAIL_DOMAINS=*
+      - OAUTH2_PROXY_UPSTREAM=http://gateway:8000/
+      - OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180
+      - OAUTH2_PROXY_REDIRECT_URL=${OAUTH2_PROXY_REDIRECT_URL:?set your public callback URL in .env (https://<your-gateway-host>/oauth2/callback)}
+      - OAUTH2_PROXY_REVERSE_PROXY=true
+      - OAUTH2_PROXY_SET_XAUTHREQUEST=true
+      - OAUTH2_PROXY_PASS_HOST_HEADER=true
+      - OAUTH2_PROXY_PASS_ACCESS_TOKEN=false
+      - OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER=true
+      - OAUTH2_PROXY_SET_AUTHORIZATION_HEADER=true
+      - OAUTH2_PROXY_SKIP_PROVIDER_BUTTON=true
+      - OAUTH2_PROXY_SCOPE=openid email profile offline_access
+      - OAUTH2_PROXY_OIDC_EMAIL_CLAIM=preferred_username
+      - OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL=true
+      - OAUTH2_PROXY_SESSION_STORE_TYPE=redis
+      - OAUTH2_PROXY_REDIS_CONNECTION_URL=redis://:${REDIS_PASSWORD}@redis:6379/1
+    networks:
+      - frontend
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      - gateway
+      - redis
+    restart: unless-stopped
+    mem_limit: 64m   # 2026-10-27: strop po vypadku z thrashingu
+
+  postgres:
+    logging: *default-logging
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: gateway
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  ollama:
+    # Local inference is optional — starts only with:
+    #   docker compose --profile local-inference up -d
+    # Remove ollama-local from the provider registry when you do not run it,
+    # or /health will report degraded (measured 2026-11-11).
+    profiles: ["local-inference"]
+    logging: *default-logging
+    image: ollama/ollama:0.35.0
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - inference
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 3G
+    security_opt:
+      - no-new-privileges:true
+    # 2026-10-27: autostart vypnuty po vypadku z thrashingu na 3,7GiB stroji.
+    # 2026-11-11: znovu zapnuto. Stroj je po resizu cx43 (15 GiB, ~10 GiB free),
+    # strop 3G vyse zustava. Duvod zmeny: /health hlasilo trvale "degraded",
+    # protoze provider ollama-local je v registru, ale kontejner nebezel —
+    # monitoring tak ukazoval poruchu, ktera byla nase konfigurace.
+    restart: unless-stopped
+
+  # --- Demo MCP Servers (for governance demo) ---
+
+  mcp-hr:
+    # Demo service with SYNTHETIC sensitive data — never part of a real
+    # deployment. Starts only with: docker compose --profile demo up -d
+    profiles: ["demo"]
+    logging: *default-logging
+    build:
+      context: ./mcp_servers
+      dockerfile: Dockerfile
+    command: uvicorn hr_server:app --host 0.0.0.0 --port 9001
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9001/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  mcp-finance:
+    # Demo service with SYNTHETIC sensitive data — never part of a real
+    # deployment. Starts only with: docker compose --profile demo up -d
+    profiles: ["demo"]
+    logging: *default-logging
+    build:
+      context: ./mcp_servers
+      dockerfile: Dockerfile
+    command: uvicorn finance_server:app --host 0.0.0.0 --port 9002
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9002/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  mcp-documents:
+    # Demo service with SYNTHETIC sensitive data — never part of a real
+    # deployment. Starts only with: docker compose --profile demo up -d
+    profiles: ["demo"]
+    logging: *default-logging
+    build:
+      context: ./mcp_servers
+      dockerfile: Dockerfile
+    command: uvicorn documents_server:app --host 0.0.0.0 --port 9003
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9003/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  redis:
+    logging: *default-logging
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$REDIS_PASSWORD redis-cli ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  gateway_checkpoints:
+  postgres_data:
+  ollama_data:
+  redis_data:
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+  inference:
+    driver: bridge

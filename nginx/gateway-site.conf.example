@@ -1,0 +1,202 @@
+# Reference perimeter config: nginx in front of oauth2-proxy + gateway.
+#
+# Replace gateway.example.com and the TLS paths with your own. Battle-tested
+# notes from running this in production:
+#
+#   * Make sure the file nginx actually loads IS the file you edit: if
+#     /etc/nginx/sites-enabled/<site> is a regular file instead of a symlink
+#     into sites-available, edits to sites-available silently do nothing.
+#     That exact drift shipped a rate limit that never applied — found only
+#     by measuring (40 requests, zero 429s).
+#   * The limit_req/limit_conn zones live in a separate http-context file:
+#       sudo install -m 0644 nginx/ratelimit.conf /etc/nginx/conf.d/gateway-ratelimit.conf
+#   * Behind a CDN (e.g. Cloudflare) you MUST configure set_real_ip_from +
+#     real_ip_header for the CDN ranges, otherwise $binary_remote_addr is the
+#     CDN, and the rate limit adds up for the whole world combined.
+#   * /health and /metrics are deliberately exempt from limit_req: a rejected
+#     healthcheck looks like an outage, and a throttled metrics scrape blinds
+#     monitoring before it slows an attacker. limit_conn still applies.
+#
+# Install:
+#   sudo cp nginx/gateway-site.conf.example /etc/nginx/sites-available/gateway
+#   sudo ln -s /etc/nginx/sites-available/gateway /etc/nginx/sites-enabled/gateway
+#   sudo nginx -t && sudo systemctl reload nginx
+#
+# ---------------------------------------------------------------------------
+server {
+    listen 80;
+    server_name gateway.example.com;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name gateway.example.com;
+
+    ssl_certificate     /etc/ssl/your-org/gateway.example.com.pem;
+    ssl_certificate_key /etc/ssl/your-org/gateway.example.com.key;
+
+    client_max_body_size 50M;
+
+    # ── Perimetr: omezeni frekvence (nasazeno 27. 10. 2026) ──
+    # Zony jsou v /etc/nginx/conf.d/gateway-ratelimit.conf (http kontext).
+    # Klicem je $binary_remote_addr, ktery je skutecna klientska IP jen diky
+    # /etc/nginx/conf.d/trenink-realip.conf (CF-Connecting-IP) — bez nej by se
+    # limit scital pro celou Cloudflare, tedy pro cely svet.
+    # Soucasne otevrena spojeni z jedne IP: streamovani drzi spojeni dlouho,
+    # takze par desitek spojeni vycerpa workery, aniz by se to v "pozadavcich
+    # za minutu" projevilo.
+    limit_conn gw_conn 20;
+
+    # ── Public API paths: direct to gateway (API key auth, no Entra) ──
+    # Health check — no SSO, accessible for monitoring
+    location = /health {
+        # ZAMERNE bez `limit_req`: odmitnuty healthcheck vypada jako porucha sluzby.
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+
+    location /v1/chat/ {
+        # Nejdrazsi cesta (tokeny = penize), proto nizsi limit nez obecny.
+        limit_req zone=gw_chat burst=10 nodelay;
+        proxy_buffering off;
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 300s;
+    }
+
+    location = /v1/models {
+        limit_req zone=gw_general burst=20 nodelay;
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+
+    location /metrics {
+        # ZAMERNE bez `limit_req`: tuhle cestu cte sberac telemetrie, takze
+        # limiter by skrtal monitoring driv nez utocnika. Cesta je levna
+        # (fail-closed 401 bez tokenu) a `limit_conn` na server bloku na ni plati.
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+
+    # ── OAuth2 proxy endpoints ──
+    location /oauth2/ {
+        proxy_pass         http://127.0.0.1:4180;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+
+    location = /oauth2/auth {
+        internal;
+        proxy_pass         http://127.0.0.1:4180;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_set_header   Content-Length     "";
+        proxy_pass_request_body off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+    }
+
+    # ── Static assets: force no-cache through Cloudflare ──
+    location /static/ {
+        auth_request /oauth2/auth;
+        error_page 401 = /oauth2/start?rd=$request_uri;
+
+        auth_request_set $auth_email $upstream_http_x_auth_request_email;
+        auth_request_set $auth_user  $upstream_http_x_auth_request_preferred_username;
+        auth_request_set $auth_token $upstream_http_x_auth_request_authorization;
+
+        proxy_set_header X-Auth-Request-Email $auth_email;
+        proxy_set_header X-Auth-Request-User  $auth_user;
+        proxy_set_header Authorization        $auth_token;
+
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        add_header Pragma "no-cache" always;
+    }
+
+    # ── Admin HTML: force no-store ──
+    location /admin {
+        auth_request /oauth2/auth;
+        error_page 401 = /oauth2/start?rd=$request_uri;
+
+        auth_request_set $auth_email $upstream_http_x_auth_request_email;
+        auth_request_set $auth_user  $upstream_http_x_auth_request_preferred_username;
+        auth_request_set $auth_token $upstream_http_x_auth_request_authorization;
+
+        proxy_set_header X-Auth-Request-Email $auth_email;
+        proxy_set_header X-Auth-Request-User  $auth_user;
+        proxy_set_header Authorization        $auth_token;
+
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+
+        add_header Cache-Control "no-store" always;
+    }
+
+    # ── All other paths: Entra auth required ──
+    location / {
+        limit_req zone=gw_general burst=20 nodelay;
+        auth_request /oauth2/auth;
+        error_page 401 = /oauth2/start?rd=$request_uri;
+
+        auth_request_set $auth_email $upstream_http_x_auth_request_email;
+        auth_request_set $auth_user  $upstream_http_x_auth_request_preferred_username;
+        auth_request_set $auth_token $upstream_http_x_auth_request_authorization;
+
+        proxy_set_header X-Auth-Request-Email $auth_email;
+        proxy_set_header X-Auth-Request-User  $auth_user;
+        proxy_set_header Authorization        $auth_token;
+
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 300s;
+    }
+}

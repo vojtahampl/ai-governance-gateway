@@ -1,0 +1,2655 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Governance Gateway — Admin</title>
+  <link rel="stylesheet" href="/static/admin/gateway.css?v=9">
+  <script defer src="/static/admin/i18n.js?v=9"></script>
+  <script defer src="/static/admin/charts.js?v=9"></script>
+  <script defer src="/static/admin/gateway.js?v=9"></script>
+  <script defer src="/static/vendor/alpine.3.14.1.min.js"></script>
+</head>
+<body x-data="gateway" x-init="init()" x-cloak>
+
+<!-- Boot loader -->
+<div id="boot-loader" class="boot-loader">
+  <svg class="boot-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 2v4m0 12v4m-7.07-15.07 2.83 2.83m8.49 8.49 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.49-8.49 2.83-2.83"/></svg>
+</div>
+
+<!-- App Layout -->
+<div class="app-layout" x-show="loggedIn">
+
+  <!-- Sidebar -->
+  <aside class="sidebar" :class="sidebarCollapsed && 'collapsed'">
+    <div class="sidebar-brand">
+      <div class="sidebar-brand-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      </div>
+      <div class="sidebar-brand-text" x-show="!sidebarCollapsed">
+        <h2>AI Governance Gateway</h2>
+        <span x-text="health.version || ''"></span>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="sidebar-group-label" x-show="!sidebarCollapsed" x-text="t('nav.group_workspace')"></div>
+
+      <!-- Admin: Dashboard, Logs, Clients -->
+      <template x-if="!viewAsUser">
+        <div>
+          <div class="sidebar-item" :class="tab === 'dashboard' && 'active'" @click="switchTab('dashboard')" :title="t('nav.dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.dashboard')"></span>
+          </div>
+
+          <div class="sidebar-item" :class="tab === 'logs' && 'active'" @click="switchTab('logs')" :title="t('nav.logs')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.logs')"></span>
+          </div>
+
+          <div class="sidebar-item" :class="tab === 'clients' && 'active'" @click="switchTab('clients')" :title="t('nav.clients')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.clients')"></span>
+          </div>
+        </div>
+      </template>
+
+      <!-- User: Playground -->
+      <template x-if="viewAsUser">
+        <div class="sidebar-item" :class="tab === 'playground' && 'active'" @click="switchTab('playground')" :title="t('nav.playground')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span x-show="!sidebarCollapsed" x-text="t('nav.playground')"></span>
+        </div>
+      </template>
+
+      <template x-if="!viewAsUser">
+        <div>
+          <div class="sidebar-group-label" x-show="!sidebarCollapsed" x-text="t('nav.group_config')" style="margin-top:var(--sp-4)"></div>
+          <div class="sidebar-item" :class="tab === 'providers' && 'active'" @click="switchTab('providers')" :title="t('nav.providers')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.providers')"></span>
+          </div>
+          <div class="sidebar-item" :class="tab === 'dlp-config' && 'active'" @click="switchTab('dlp-config')" :title="t('nav.dlp_config')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.dlp_config')"></span>
+          </div>
+          <div class="sidebar-item" :class="tab === 'rate-limits' && 'active'" @click="switchTab('rate-limits')" :title="t('nav.rate_limits')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="13,17 18,12 13,7"/><polyline points="6,17 11,12 6,7"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.rate_limits')"></span>
+          </div>
+          <div class="sidebar-item" :class="tab === 'compliance' && 'active'" @click="switchTab('compliance')" :title="t('nav.compliance')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.compliance')"></span>
+          </div>
+          <div class="sidebar-item" :class="tab === 'security-config' && 'active'" @click="switchTab('security-config')" :title="t('nav.security_config')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.security_config')"></span>
+          </div>
+          <div class="sidebar-item" :class="tab === 'audit-log' && 'active'" @click="switchTab('audit-log')" :title="t('nav.audit_log')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.audit_log')"></span>
+          </div>
+          <div class="sidebar-item" :class="tab === 'approvals' && 'active'" @click="switchTab('approvals')" :title="t('nav.approvals')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.approvals')"></span>
+            <span x-show="approvals.pendingCount > 0 && !sidebarCollapsed" class="badge badge-warn" style="margin-left:auto;font-size:0.65rem" x-text="approvals.pendingCount"></span>
+          </div>
+
+          <div class="sidebar-group-label" x-show="!sidebarCollapsed" x-text="t('nav.group_mcp')" style="margin-top:var(--sp-4)"></div>
+          <div class="sidebar-item" :class="tab === 'mcp-servers' && 'active'" @click="switchTab('mcp-servers')" :title="t('nav.mcp_servers')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.mcp_servers')"></span>
+          </div>
+          <div class="sidebar-item" :class="tab === 'mcp-policies' && 'active'" @click="switchTab('mcp-policies')" :title="t('nav.mcp_policies')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.mcp_policies')"></span>
+          </div>
+          <div class="sidebar-item" :class="tab === 'mcp-dashboard' && 'active'" @click="switchTab('mcp-dashboard')" :title="t('nav.mcp_dashboard')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span x-show="!sidebarCollapsed" x-text="t('nav.mcp_dashboard')"></span>
+          </div>
+        </div>
+      </template>
+
+      <div class="sidebar-group-label" x-show="!sidebarCollapsed" x-text="t('nav.group_system')" style="margin-top:var(--sp-4)"></div>
+
+      <div class="sidebar-item" :class="tab === 'status' && 'active'" @click="switchTab('status')" :title="t('nav.status')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22,12 18,12 15,21 9,3 6,12 2,12"/></svg>
+        <span x-show="!sidebarCollapsed" x-text="t('nav.status')"></span>
+      </div>
+
+      <template x-if="!viewAsUser">
+        <div class="sidebar-item" :class="tab === 'docs' && 'active'" @click="switchTab('docs')" :title="t('nav.api_docs')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span x-show="!sidebarCollapsed" x-text="t('nav.api_docs')"></span>
+        </div>
+      </template>
+
+      <div class="sidebar-item" :class="tab === 'help' && 'active'" @click="switchTab('help')" :title="t('nav.help')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span x-show="!sidebarCollapsed" x-text="t('nav.help')"></span>
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <button class="sidebar-collapse-btn" @click="toggleSidebar()">
+        <svg x-show="!sidebarCollapsed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="14,8 11,12 14,16"/></svg>
+        <svg x-show="sidebarCollapsed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="12,8 15,12 12,16"/></svg>
+        <span x-show="!sidebarCollapsed" x-text="t('nav.collapse')"></span>
+      </button>
+      <div class="sidebar-user" x-show="currentUser">
+        <div class="sidebar-avatar" x-text="userInitials"></div>
+        <div class="sidebar-user-info" x-show="!sidebarCollapsed">
+          <div class="sidebar-user-name" x-text="currentUser?.name || currentUser?.email || ''"></div>
+          <div class="sidebar-user-role" x-text="currentUser?.is_admin ? 'Admin' : 'User'"></div>
+        </div>
+        <button class="sidebar-logout" @click="logout()" :title="t('nav.sign_out')" x-show="!sidebarCollapsed">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16,17 21,12 16,7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main area -->
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 x-text="pageTitle"></h1>
+        <div class="topbar-subtitle" x-text="pageSubtitle"></div>
+      </div>
+      <div class="topbar-right">
+        <div class="env-badge">
+          <span class="env-badge-dot"></span>
+          <span x-text="t('topbar.production')"></span>
+        </div>
+        <div class="seg">
+          <button class="seg-item" :class="lang === 'en' && 'active'" @click="setLang('en')">EN</button>
+          <button class="seg-item" :class="lang === 'cs' && 'active'" @click="setLang('cs')">CS</button>
+        </div>
+        <button class="btn-icon" @click="toggleTheme()" :title="theme === 'light' ? t('theme.dark') : t('theme.light')">
+          <template x-if="theme === 'light'">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </template>
+          <template x-if="theme === 'dark'">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          </template>
+        </button>
+        <template x-if="currentUser && currentUser.is_admin">
+          <button class="btn btn-sm" :class="viewAsUser ? 'btn-primary' : 'btn-subtle'" @click="viewAsUser = !viewAsUser; if (viewAsUser) switchTab('playground'); else switchTab('dashboard')" x-text="t('topbar.view_as_user')"></button>
+        </template>
+      </div>
+    </header>
+
+    <main class="main-content" :style="tab === 'playground' ? 'max-width:100%;padding-left:var(--sp-4);padding-right:var(--sp-4)' : ''">
+
+      <!-- ═══ DASHBOARD ═══ -->
+      <section x-show="tab === 'dashboard' && !viewAsUser" x-cloak>
+        <div class="filter-bar mb-6">
+          <div class="seg">
+            <button class="seg-item" :class="dashRange === '24h' && 'active'" @click="setDashRange('24h')">24h</button>
+            <button class="seg-item" :class="dashRange === '7d' && 'active'" @click="setDashRange('7d')">7d</button>
+            <button class="seg-item" :class="dashRange === '30d' && 'active'" @click="setDashRange('30d')">30d</button>
+            <button class="seg-item" :class="dashRange === 'all' && 'active'" @click="setDashRange('all')">All time</button>
+          </div>
+          <select class="select" style="width:auto;min-width:130px" x-model="dash.filterProvider" @change="loadDashboard()">
+            <option value="" x-text="t('dash.all_providers')"></option>
+            <option value="anthropic">Anthropic</option>
+            <option value="openai">OpenAI</option>
+          </select>
+          <select class="select" style="width:auto;min-width:130px" x-model="dash.filterModel" @change="loadDashboard()">
+            <option value="" x-text="t('dash.all_models')"></option>
+            <template x-for="m in _dashModelOptions()" :key="m.value">
+              <option :value="m.value" x-text="m.label"></option>
+            </template>
+          </select>
+          <select class="select" style="width:auto;min-width:130px" x-model="dash.filterClient" @change="loadDashboard()">
+            <option value="" x-text="t('dash.all_clients')"></option>
+            <template x-for="c in clients.list" :key="c.id">
+              <option :value="c.id" x-text="c.name"></option>
+            </template>
+          </select>
+          <select class="select" style="width:auto;min-width:160px" x-model="dash.filterUser" @change="loadDashboard()">
+            <option value="" x-text="t('dash.all_users')"></option>
+            <template x-for="u in dashUsers" :key="u.email">
+              <option :value="u.email" x-text="u.name ? (u.name + ' (' + u.email + ')') : u.email"></option>
+            </template>
+          </select>
+          <div style="margin-left:auto" class="flex items-center gap-2">
+            <div class="live-badge"><span class="live-badge-dot"></span> <span x-text="t('dash.live')"></span></div>
+            <button class="btn btn-subtle btn-sm" @click="loadDashboard()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-5 gap-4 mb-6">
+          <template x-for="kpi in _kpiItems()" :key="kpi.key">
+            <div class="kpi-card">
+              <div class="kpi-label"><span x-text="kpi.label"></span></div>
+              <div class="kpi-value" x-show="!dash.loading" x-text="kpi.value"></div>
+              <div class="skeleton" x-show="dash.loading" style="height:32px;width:80%"></div>
+              <div class="kpi-sparkline" :id="'spark-' + kpi.key"></div>
+            </div>
+          </template>
+        </div>
+
+        <div class="grid grid-23 gap-4 mb-6">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-head-left">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22,12 18,12 15,21 9,3 6,12 2,12"/></svg>
+                <div>
+                  <div class="card-title" x-text="t('dash.chart_cost')"></div>
+                  <div class="card-subtitle" style="font-size:0.75rem;color:var(--text-3)">Daily spend across all providers</div>
+                </div>
+              </div>
+              <div class="seg card-actions">
+                <button class="seg-item" :class="dashMetric === 'cost' && 'active'" @click="dashMetric='cost'; renderDashCharts()">Est. cost</button>
+                <button class="seg-item" :class="dashMetric === 'requests' && 'active'" @click="dashMetric='requests'; renderDashCharts()">Requests</button>
+                <button class="seg-item" :class="dashMetric === 'tokens' && 'active'" @click="dashMetric='tokens'; renderDashCharts()">Total tokens</button>
+              </div>
+            </div>
+            <div id="dash-area-chart" style="min-height:240px"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-head-left">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 3v4M8 3v4"/></svg>
+                <div>
+                  <div class="card-title" x-text="t('dash.budget_title')"></div>
+                  <div style="font-size:0.75rem;color:var(--text-3)">Spend against your $2,000 cap</div>
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between">
+                <div class="mono" style="font-size:1.7rem;font-weight:700;letter-spacing:-0.03em" x-text="budgetDisplay.spent"></div>
+                <div class="mono" style="font-size:0.85rem;color:var(--text-3)">/ $2,000.00</div>
+              </div>
+              <div class="progress" style="height:8px">
+                <div class="progress-fill" :style="'width:' + budgetDisplay.pct + '%;background:' + budgetDisplay.color"></div>
+              </div>
+              <div class="flex justify-between" style="font-size:0.75rem;color:var(--text-3)">
+                <span x-text="budgetDisplay.pctText + ' ' + t('dash.budget_spent')"></span>
+                <span x-text="budgetDisplay.remaining + ' ' + t('dash.budget_remaining')"></span>
+              </div>
+              <div class="flex justify-between mt-2" style="font-size:0.78rem;border-top:1px solid var(--border);padding-top:var(--sp-3)">
+                <span style="color:var(--text-3)" x-text="t('dash.budget_projected')"></span>
+                <span class="mono" style="font-weight:650" x-text="budgetDisplay.projected"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-23 gap-4 mb-6">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-head-left"><div class="card-title" x-text="t('dash.usage_by_model')"></div></div>
+            </div>
+            <div id="dash-model-bars"></div>
+            <div x-show="!dash.loading && (!dash.byModel || dash.byModel.length === 0)" class="empty-state" style="padding:var(--sp-6)">
+              <p x-text="t('dash.no_data')"></p>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-head-left"><div class="card-title" x-text="t('dash.token_split')"></div></div>
+            </div>
+            <div id="dash-donut" class="flex flex-col items-center"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-head-left">
+              <div class="card-title" x-text="t('dash.recent_requests')"></div>
+              <div class="live-badge"><span class="live-badge-dot"></span></div>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('dash.col_time')"></th>
+                <th>Model</th>
+                <th x-text="t('dash.col_tokens')"></th>
+                <th x-text="t('dash.col_latency')"></th>
+                <th x-text="t('dash.col_status')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="req in recentRequests" :key="req.request_id || Math.random()">
+                  <tr class="clickable" @click="openLogDetail(req)">
+                    <td class="mono" x-text="fmtTime(req.timestamp)"></td>
+                    <td class="mono" x-text="req.model"></td>
+                    <td class="mono" x-text="fmtCompact(req.total_tokens)"></td>
+                    <td class="mono" :style="req.latency_ms > 2000 ? 'color:var(--warn-text)' : ''" x-text="req.latency_ms ? req.latency_ms + ' ms' : '—'"></td>
+                    <td><span class="badge" :class="statusBadgeClass(req.status)"><span class="badge-dot"></span> <span x-text="statusLabel(req.status, req.latency_ms)"></span></span></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ PLAYGROUND ═══ -->
+      <section x-show="tab === 'playground' && viewAsUser" x-cloak>
+        <div style="padding:var(--sp-2) var(--sp-4);font-size:0.7rem;color:var(--text-faint);background:var(--bg-2);border-radius:var(--rad);margin-bottom:var(--sp-2)">
+          &#9888; <span x-text="t('playground.hitl_disclaimer')"></span>
+        </div>
+        <div class="pg-layout" :class="pgHistoryCollapsed && 'history-collapsed'">
+          <!-- History sidebar -->
+          <div class="pg-history">
+            <div class="pg-history-head">
+              <button class="btn btn-primary pg-hide-collapsed" @click="newConversation()" x-text="t('playground.new_chat')" style="flex:1"></button>
+              <button class="pg-history-toggle" @click="pgHistoryCollapsed = !pgHistoryCollapsed" :title="pgHistoryCollapsed ? 'Show history' : 'Hide history'">
+                <svg x-show="!pgHistoryCollapsed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="14,8 11,12 14,16"/></svg>
+                <svg x-show="pgHistoryCollapsed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="12,8 15,12 12,16"/></svg>
+              </button>
+            </div>
+            <div class="pg-hide-collapsed">
+              <div class="sidebar-group-label" x-text="t('playground.history')"></div>
+              <div class="pg-chat-list">
+                <template x-for="c in convos.list" :key="c.id">
+                  <div class="pg-chat-item" :class="convos.activeId === c.id && 'active'" @click="loadConversation(c.id)">
+                    <div class="pg-chat-item-title" x-text="c.title || 'Untitled chat'"></div>
+                    <div class="pg-chat-item-meta" x-text="(c.model || '') + ' \u00b7 ' + (c.message_count || 0) + ' msgs'"></div>
+                    <button class="pg-chat-delete" @click.stop="deleteConversation(c.id)">&times;</button>
+                  </div>
+                </template>
+                <div x-show="convos.list.length === 0" style="font-size:0.8rem;color:var(--text-faint);padding:var(--sp-3)" x-text="t('playground.no_history')"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chat surface -->
+          <div class="pg-surface">
+            <div class="pg-header">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5,3 19,12 5,21"/></svg>
+              <select class="select" x-model="selectedProvider">
+                <template x-for="p in _playgroundProviders()" :key="p">
+                  <option :value="p" x-text="p"></option>
+                </template>
+              </select>
+              <span class="separator">/</span>
+              <select class="select" x-model="selectedModel" style="font-weight:600">
+                <template x-for="m in _playgroundModels()" :key="m.id">
+                  <option :value="m.id" x-text="m.id"></option>
+                </template>
+              </select>
+            </div>
+
+            <div class="pg-messages" x-ref="chatScroll">
+              <!-- Empty state -->
+              <div x-show="conversation.length === 0 && !loading" class="empty-state" style="flex:1;display:flex">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <h3 style="font-size:1.3rem;margin-top:var(--sp-3)" x-text="t('playground.empty_title')"></h3>
+                <p style="font-size:0.9rem" x-text="t('playground.empty_subtitle')"></p>
+                <div class="example-chips" style="margin-top:var(--sp-5)">
+                  <button class="example-chip" style="font-size:0.85rem;padding:var(--sp-3) var(--sp-4)" @click="prompt = t('playground.example_1')" x-text="t('playground.example_1')"></button>
+                  <button class="example-chip" style="font-size:0.85rem;padding:var(--sp-3) var(--sp-4)" @click="prompt = t('playground.example_2')" x-text="t('playground.example_2')"></button>
+                  <button class="example-chip" style="font-size:0.85rem;padding:var(--sp-3) var(--sp-4)" @click="prompt = t('playground.example_3')" x-text="t('playground.example_3')"></button>
+                  <button class="example-chip" style="font-size:0.85rem;padding:var(--sp-3) var(--sp-4)" @click="prompt = t('playground.example_4')" x-text="t('playground.example_4')"></button>
+                </div>
+              </div>
+
+              <!-- Messages (Claude/ChatGPT style) -->
+              <template x-for="(msg, i) in conversation" :key="i">
+                <div>
+                  <template x-if="msg.type === 'user'">
+                    <div class="pg-msg pg-msg-user">
+                      <div class="pg-msg-avatar" x-text="userInitials || 'U'"></div>
+                      <div class="pg-msg-body">
+                        <div class="pg-msg-label" x-text="t('playground.you')"></div>
+                        <div class="pg-msg-content" x-text="msg.content"></div>
+                        <template x-if="msg.files && msg.files.length">
+                          <div class="flex gap-1" style="margin-top:var(--sp-2)">
+                            <template x-for="f in msg.files" :key="f"><span class="file-chip" x-text="f"></span></template>
+                          </div>
+                        </template>
+                      </div>
+                    </div>
+                  </template>
+                  <template x-if="msg.type === 'assistant'">
+                    <div class="pg-msg pg-msg-assistant">
+                      <div class="pg-msg-avatar">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                      </div>
+                      <div class="pg-msg-body">
+                        <div class="pg-msg-label" x-text="msg.model || selectedModel"></div>
+                        <div class="pg-msg-content" :class="msg.streaming && 'blink-cursor'" x-text="msg.content"></div>
+                        <template x-if="msg.usage">
+                          <div class="pg-msg-meta">
+                            <span x-text="(msg.usage.total_tokens || 0) + ' tokens'"></span>
+                            <span x-show="msg.latency" x-text="msg.latency + ' ms'"></span>
+                            <span x-show="msg.cost" x-text="fmtCost(msg.cost)"></span>
+                            <button class="btn-icon" style="padding:2px;margin-left:auto" @click="copyText(msg.content)" title="Copy">
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                            </button>
+                          </div>
+                        </template>
+                      </div>
+                    </div>
+                  </template>
+                  <template x-if="msg.type === 'dlp_block'">
+                    <div class="dlp-block" style="margin-left:42px">
+                      <strong x-text="dlpTitle(msg.dlp)"></strong>
+                      <p x-text="dlpBody(msg.dlp)" style="margin-top:4px"></p>
+                      <div style="margin-top:8px;font-size:0.8rem"><span x-text="t('dlp.label_category') + ': ' + dlpSummary(msg.dlp)"></span></div>
+                    </div>
+                  </template>
+                  <template x-if="msg.type === 'error'">
+                    <div class="dlp-block" style="margin-left:42px">
+                      <strong x-text="msg.code || 'Error'"></strong>
+                      <p x-text="msg.message" style="margin-top:4px"></p>
+                    </div>
+                  </template>
+                </div>
+              </template>
+            </div>
+
+            <div class="pg-composer" :class="dragOver && 'drag-over'"
+                 @dragover.prevent="dragOver=true" @dragleave="dragOver=false"
+                 @drop.prevent="dragOver=false; handleFileDrop($event)">
+              <textarea x-model="prompt" :placeholder="t('playground.prompt_placeholder')"
+                        @keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); submit(); }"
+                        rows="1" x-ref="promptInput" @input="autoGrow($el)"></textarea>
+              <template x-if="attachedFiles.length > 0">
+                <div class="flex gap-1" style="margin-bottom:4px">
+                  <template x-for="(f,i) in attachedFiles" :key="i">
+                    <span class="file-chip"><span x-text="f.name"></span><button class="file-chip-remove" @click="removeFile(i)">&times;</button></span>
+                  </template>
+                </div>
+              </template>
+              <div x-show="fileError" style="font-size:0.72rem;color:var(--err-text);margin-bottom:4px" x-text="fileError"></div>
+              <div class="pg-composer-bar">
+                <div class="pg-composer-bar-left">
+                  <button class="btn-icon" @click="$refs.fileInput.click()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                  </button>
+                  <input type="file" x-ref="fileInput" multiple accept=".txt,.md,.log,.csv,.json,.xml,.yaml,.yml" @change="handleFileSelect($event)" style="display:none">
+                  <div class="pg-composer-est" x-text="tokenEstimate"></div>
+                </div>
+                <div class="pg-composer-bar-right">
+                  <span class="pg-composer-kbd">\u23ce Enter</span>
+                  <button class="pg-send-btn" :class="loading && 'stop'" :disabled="!loading && !prompt.trim()" @click="loading ? abortRequest() : submit()">
+                    <template x-if="!loading">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22,2 15,22 11,13 2,9"/></svg>
+                    </template>
+                    <template x-if="loading">
+                      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+                    </template>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ REQUEST LOG ═══ -->
+      <section x-show="tab === 'logs' && !viewAsUser" x-cloak>
+        <div class="filter-bar mb-6">
+          <input class="input" type="text" :placeholder="t('logs.search')" x-model="logs.search" @input.debounce.300ms="loadLogs()" style="width:220px;min-width:0">
+          <div class="seg">
+            <button class="seg-item" :class="logs.statusFilter === '' && 'active'" @click="logs.statusFilter=''; loadLogs()" x-text="t('logs.all_status')"></button>
+            <button class="seg-item" :class="logs.statusFilter === 'success' && 'active'" @click="logs.statusFilter='success'; loadLogs()">2xx</button>
+            <button class="seg-item" :class="logs.statusFilter === 'rate_limited' && 'active'" @click="logs.statusFilter='rate_limited'; loadLogs()">429</button>
+            <button class="seg-item" :class="logs.statusFilter === 'provider_error' && 'active'" @click="logs.statusFilter='provider_error'; loadLogs()">5xx</button>
+          </div>
+          <div style="margin-left:auto" class="flex items-center gap-2">
+            <span style="font-size:0.72rem;color:var(--text-3)" x-text="t('common.showing') + ' ' + logs.data.length + ' ' + t('common.of') + ' ' + logs.total"></span>
+            <div class="live-badge"><span class="live-badge-dot"></span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('logs.col_time')"></th>
+                <th x-text="t('logs.col_request_id')"></th>
+                <th x-text="t('logs.col_client')"></th>
+                <th>Model</th>
+                <th x-text="t('logs.col_tokens')"></th>
+                <th x-text="t('logs.col_latency')"></th>
+                <th x-text="t('logs.col_cost')"></th>
+                <th x-text="t('logs.col_status')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="req in logs.data" :key="req.request_id || Math.random()">
+                  <tr class="clickable" @click="openLogDetail(req)">
+                    <td class="mono" style="font-size:0.72rem" x-text="fmtTime(req.timestamp)"></td>
+                    <td class="mono" style="font-size:0.72rem" x-text="req.request_id ? req.request_id.slice(0,8) + '\u2026' : '—'"></td>
+                    <td style="font-size:0.72rem" x-text="req.client_name || '—'"></td>
+                    <td class="mono" style="font-size:0.72rem" x-text="req.model"></td>
+                    <td class="mono" style="font-size:0.72rem" x-text="fmtCompact(req.input_tokens||0) + ' \u2192 ' + fmtCompact(req.output_tokens||0)"></td>
+                    <td class="mono" style="font-size:0.72rem" :style="req.latency_ms > 2000 ? 'color:var(--warn-text)' : ''" x-text="req.latency_ms ? req.latency_ms + ' ms' : '—'"></td>
+                    <td class="mono" style="font-size:0.72rem" x-text="fmtCost(req.estimated_cost)"></td>
+                    <td><span class="badge" :class="statusBadgeClass(req.status)"><span class="badge-dot"></span> <span x-text="statusLabel(req.status, req.latency_ms)"></span></span></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <div x-show="!logs.loading && logs.data.length === 0" class="empty-state"><p x-text="t('logs.no_requests')"></p></div>
+        </div>
+
+        <!-- Log detail drawer -->
+        <div class="drawer-scrim" :class="logDetail && 'open'" @click="logDetail = null"></div>
+        <div class="drawer" :class="logDetail && 'open'">
+          <template x-if="logDetail">
+            <div class="flex flex-col" style="height:100%">
+              <div class="drawer-header">
+                <div class="flex items-center gap-3">
+                  <h3 x-text="t('logs.detail_title')"></h3>
+                  <span class="badge" :class="statusBadgeClass(logDetail.status)" x-text="logDetail.status"></span>
+                </div>
+                <button class="btn-icon" @click="logDetail = null">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+              <div class="drawer-body">
+                <div class="mono" style="font-size:0.72rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="logDetail.request_id"></div>
+                <div class="grid grid-2 gap-3 mb-4" style="font-size:0.78rem">
+                  <div><span style="color:var(--text-3)" x-text="t('logs.client') + ': '"></span><span x-text="logDetail.client_name || '—'"></span><template x-if="logDetail.key_prefix"><span class="mono" style="color:var(--text-3);margin-left:4px" x-text="'(' + logDetail.key_prefix + '…)'"></span></template></div>
+                  <div><span style="color:var(--text-3)" x-text="t('logs.user') + ': '"></span><span x-text="logDetail.user_name || logDetail.user_email || '—'"></span><template x-if="logDetail.user_name && logDetail.user_email"><span class="mono" style="color:var(--text-3);margin-left:4px" x-text="'(' + logDetail.user_email + ')'"></span></template></div>
+                  <div><span style="color:var(--text-3)">Policy: </span><span class="badge badge-neutral" x-text="logDetail.policy_name || '—'"></span></div>
+                  <div><span style="color:var(--text-3)">Model: </span><span class="mono" x-text="logDetail.model"></span></div>
+                  <div><span style="color:var(--text-3)" x-text="t('logs.provider') + ': '"></span><span class="badge badge-neutral" x-text="logDetail.provider"></span></div>
+                  <div><span style="color:var(--text-3)" x-text="t('logs.col_time') + ': '"></span><span class="mono" x-text="fmtTimeFull(logDetail.timestamp)"></span></div>
+                  <div><span style="color:var(--text-3)" x-text="t('logs.col_status') + ': '"></span><span x-text="logDetail.status"></span></div>
+                </div>
+                <div class="grid grid-3 gap-3 mb-4">
+                  <div class="card" style="padding:var(--sp-3);text-align:center">
+                    <div style="font-size:0.65rem;color:var(--text-3)" x-text="t('logs.tokens_in_out')"></div>
+                    <div class="mono" style="font-size:1rem;font-weight:650" x-text="fmtCompact(logDetail.input_tokens) + ' \u2192 ' + fmtCompact(logDetail.output_tokens)"></div>
+                  </div>
+                  <div class="card" style="padding:var(--sp-3);text-align:center">
+                    <div style="font-size:0.65rem;color:var(--text-3)" x-text="t('logs.col_cost')"></div>
+                    <div class="mono" style="font-size:1rem;font-weight:650;color:var(--accent-text)" x-text="fmtCost(logDetail.estimated_cost)"></div>
+                  </div>
+                  <div class="card" style="padding:var(--sp-3);text-align:center">
+                    <div style="font-size:0.65rem;color:var(--text-3)" x-text="t('logs.total_latency')"></div>
+                    <div class="mono" style="font-size:1rem;font-weight:650" x-text="logDetail.latency_ms ? logDetail.latency_ms + ' ms' : '—'"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="drawer-footer">
+                <button class="btn btn-subtle btn-sm" @click="copyText(logDetail.request_id); showToast(t('common.copied'))">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span x-text="t('logs.copy_id')"></span>
+                </button>
+                <button class="btn btn-primary btn-sm" @click="replayInPlayground(logDetail)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5,3 19,12 5,21"/></svg>
+                  <span x-text="t('logs.replay')"></span>
+                </button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- ═══ CLIENTS ═══ -->
+      <section x-show="tab === 'clients' && !viewAsUser" x-cloak>
+        <div class="grid grid-4 gap-4 mb-6">
+          <div class="kpi-card"><div class="kpi-label" x-text="t('clients.summary_spend')"></div><div class="kpi-value" x-text="clientsSummary.spend"></div></div>
+          <div class="kpi-card"><div class="kpi-label" x-text="t('clients.summary_count')"></div><div class="kpi-value" x-text="clientsSummary.count"></div></div>
+          <div class="kpi-card"><div class="kpi-label" x-text="t('clients.summary_active')"></div><div class="kpi-value" x-text="clientsSummary.active"></div></div>
+          <div class="kpi-card"><div class="kpi-label" x-text="t('clients.summary_requests')"></div><div class="kpi-value" x-text="clientsSummary.requests"></div></div>
+        </div>
+
+        <div class="filter-bar mb-4">
+          <input class="input" type="text" :placeholder="t('common.search')" x-model="clientSearch" style="width:200px;min-width:0">
+          <div class="seg">
+            <button class="seg-item" :class="clientStatusFilter === '' && 'active'" @click="clientStatusFilter=''" x-text="t('clients.filter_all')"></button>
+            <button class="seg-item" :class="clientStatusFilter === 'active' && 'active'" @click="clientStatusFilter='active'" x-text="t('clients.filter_active')"></button>
+            <button class="seg-item" :class="clientStatusFilter === 'disabled' && 'active'" @click="clientStatusFilter='disabled'" x-text="t('clients.filter_disabled')"></button>
+          </div>
+          <div style="margin-left:auto" class="flex gap-2">
+            <button class="btn btn-subtle btn-sm" @click="loadClients()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+            <template x-if="currentUser && currentUser.is_admin">
+              <button class="btn btn-primary btn-sm" @click="createForm.open = true" x-text="t('clients.create')"></button>
+            </template>
+          </div>
+        </div>
+
+        <div class="card">
+          <div x-show="clients.loading" class="flex items-center gap-2" style="padding:var(--sp-4);color:var(--text-3)">
+            <svg class="boot-spinner" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 2v4m0 12v4m-7.07-15.07 2.83 2.83m8.49 8.49 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.49-8.49 2.83-2.83"/></svg>
+            <span x-text="t('common.loading')"></span>
+          </div>
+          <div x-show="clients.error" style="padding:var(--sp-4);color:var(--err-text);font-size:0.8rem" x-text="clients.error"></div>
+          <div class="tbl-wrap" x-show="!clients.loading && !clients.error">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('clients.col_name')"></th>
+                <th x-text="t('clients.col_key_prefix')"></th>
+                <th x-text="t('clients.col_policy')"></th>
+                <th x-text="t('clients.col_status')"></th>
+                <th x-text="t('clients.col_created_at')"></th>
+                <th x-text="t('clients.col_actions')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="client in filteredClients" :key="client.id">
+                  <tr>
+                    <td>
+                      <div style="font-weight:550" x-text="client.name"></div>
+                      <div class="mono" style="font-size:0.65rem;color:var(--text-3)" x-text="client.created_by || ''"></div>
+                    </td>
+                    <td><span class="mono badge badge-neutral" x-text="client.key_prefix"></span></td>
+                    <td><span class="badge badge-info" x-text="client.policy_name || '—'"></span></td>
+                    <td>
+                      <template x-if="client.is_expired"><span class="badge badge-warn"><span class="badge-dot"></span> <span x-text="t('clients.badge_expired')"></span></span></template>
+                      <template x-if="!client.is_expired && client.active"><span class="badge badge-ok"><span class="badge-dot"></span> <span x-text="t('clients.badge_active')"></span></span></template>
+                      <template x-if="!client.is_expired && !client.active"><span class="badge badge-neutral"><span class="badge-dot"></span> <span x-text="t('clients.badge_inactive')"></span></span></template>
+                    </td>
+                    <td class="mono" style="font-size:0.72rem" x-text="fmtDate(client.created_at)"></td>
+                    <td>
+                      <div class="flex gap-1">
+                        <button class="btn btn-ghost btn-sm" @click="loadClientUsage(client.id, client.name)" x-text="t('clients.action_view_usage')"></button>
+                        <button class="btn btn-ghost btn-sm" @click="rotateClientKey(client.id, client.name)" x-text="t('clients.action_rotate_key')"></button>
+                        <button class="btn btn-sm" :class="client.active ? 'btn-danger' : 'btn-subtle'" @click="toggleClientActive(client.id, client.active)" x-text="client.active ? t('clients.action_deactivate') : t('clients.action_activate')"></button>
+                        <template x-if="client.expires_at">
+                          <button class="btn btn-ghost btn-sm" @click="extendClientExpiry(client.id, client.name)" x-text="t('clients.action_extend_expiry')"></button>
+                        </template>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <div x-show="!clients.loading && !clients.error && filteredClients.length === 0" class="empty-state"><p x-text="t('clients.no_clients')"></p></div>
+        </div>
+
+        <!-- Create client drawer -->
+        <div class="drawer-scrim" :class="createForm.open && 'open'" @click="createForm.open = false"></div>
+        <div class="drawer" :class="createForm.open && 'open'">
+          <div class="drawer-header">
+            <h3 x-text="t('clients.create_title')"></h3>
+            <button class="btn-icon" @click="createForm.open = false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="drawer-body">
+            <div x-show="createForm.error" style="padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--err-weak);border-radius:var(--radius-sm);color:var(--err-text);font-size:0.8rem" x-text="createForm.error"></div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('clients.field_name')"></label>
+              <input class="input" :class="createForm.fieldError === 'name' && 'input-error'" type="text" x-model="createForm.name" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('clients.field_policy')"></label>
+              <select class="select" :class="createForm.fieldError === 'policy' && 'input-error'" x-model="createForm.policy">
+                <option value="restricted" x-text="t('clients.policy_restricted')"></option>
+                <option value="standard" x-text="t('clients.policy_standard')"></option>
+                <option value="premium" x-text="t('clients.policy_premium')"></option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label"><span x-text="t('clients.field_expires_at')"></span> <span style="color:var(--text-faint)">(<span x-text="t('common.optional')"></span>)</span></label>
+              <input class="input" :class="createForm.fieldError === 'expires_at' && 'input-error'" type="datetime-local" x-model="createForm.expiresAt">
+            </div>
+            <div class="form-group">
+              <label class="form-label"><span x-text="t('clients.field_notes')"></span> <span style="color:var(--text-faint)">(<span x-text="t('common.optional')"></span>)</span></label>
+              <textarea class="textarea" x-model="createForm.notes" rows="3"></textarea>
+            </div>
+          </div>
+          <div class="drawer-footer">
+            <button class="btn btn-subtle" @click="createForm.open = false" x-text="t('clients.cancel')"></button>
+            <button class="btn btn-primary" @click="createClient()" :disabled="createForm.loading || !createForm.name.trim()">
+              <span x-show="!createForm.loading" x-text="t('clients.save')"></span>
+              <span x-show="createForm.loading" x-text="t('clients.saving')"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Client usage drawer -->
+        <div class="drawer-scrim" :class="clientUsage.clientId && 'open'" @click="closeClientUsage()"></div>
+        <div class="drawer" :class="clientUsage.clientId && 'open'">
+          <template x-if="clientUsage.clientId">
+            <div class="flex flex-col" style="height:100%">
+              <div class="drawer-header">
+                <h3 x-text="t('clients.usage_title') + ': ' + clientUsage.clientName"></h3>
+                <button class="btn-icon" @click="closeClientUsage()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+              </div>
+              <div class="drawer-body">
+                <div class="flex gap-3 mb-4" style="font-size:0.8rem">
+                  <div class="form-group" style="margin:0"><label class="form-label" x-text="t('clients.usage_since')"></label><input class="input" type="date" x-model="clientUsage.since"></div>
+                  <div class="form-group" style="margin:0"><label class="form-label" x-text="t('clients.usage_until')"></label><input class="input" type="date" x-model="clientUsage.until"></div>
+                  <div class="form-group" style="margin:0"><label class="form-label" x-text="t('clients.usage_group_by')"></label><select class="select" x-model="clientUsage.groupBy"><option value="day" x-text="t('clients.usage_group_day')"></option><option value="model" x-text="t('clients.usage_group_model')"></option></select></div>
+                  <div style="align-self:flex-end"><button class="btn btn-subtle btn-sm" @click="loadClientUsage(clientUsage.clientId, clientUsage.clientName)" x-text="t('clients.usage_apply')"></button></div>
+                </div>
+                <div x-show="clientUsage.loading" style="color:var(--text-3)" x-text="t('common.loading')"></div>
+                <div x-show="clientUsage.error" style="color:var(--err-text);font-size:0.8rem" x-text="clientUsage.error"></div>
+                <template x-if="clientUsage.data && !clientUsage.loading">
+                  <div>
+                    <div class="grid grid-3 gap-3 mb-4">
+                      <div class="card" style="padding:var(--sp-3);text-align:center"><div style="font-size:0.65rem;color:var(--text-3)" x-text="t('clients.usage_total_requests')"></div><div class="mono" style="font-size:1rem;font-weight:650" x-text="fmtNum(clientUsage.data.summary?.total_requests)"></div></div>
+                      <div class="card" style="padding:var(--sp-3);text-align:center"><div style="font-size:0.65rem;color:var(--text-3)" x-text="t('clients.usage_total_tokens')"></div><div class="mono" style="font-size:1rem;font-weight:650" x-text="fmtNum(clientUsage.data.summary?.total_tokens)"></div></div>
+                      <div class="card" style="padding:var(--sp-3);text-align:center"><div style="font-size:0.65rem;color:var(--text-3)" x-text="t('clients.usage_total_cost')"></div><div class="mono" style="font-size:1rem;font-weight:650" x-text="fmtCostStr(clientUsage.data.summary?.total_estimated_cost)"></div></div>
+                    </div>
+                    <div class="tbl-wrap">
+                      <table class="tbl">
+                        <thead><tr><th x-text="t('clients.usage_col_period')"></th><th x-text="t('clients.usage_col_requests')"></th><th x-text="t('clients.usage_col_input_tok')"></th><th x-text="t('clients.usage_col_output_tok')"></th><th x-text="t('clients.usage_col_total_tok')"></th><th x-text="t('clients.usage_col_cost')"></th></tr></thead>
+                        <tbody>
+                          <template x-for="row in clientUsage.data.breakdown || []" :key="row.period_or_model">
+                            <tr><td class="mono" style="font-size:0.72rem" x-text="row.period_or_model"></td><td class="mono" x-text="fmtNum(row.requests)"></td><td class="mono" x-text="fmtNum(row.input_tokens)"></td><td class="mono" x-text="fmtNum(row.output_tokens)"></td><td class="mono" x-text="fmtNum(row.total_tokens)"></td><td class="mono" x-text="fmtCostStr(row.estimated_cost)"></td></tr>
+                          </template>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </template>
+              </div>
+              <div class="drawer-footer"><button class="btn btn-subtle" @click="closeClientUsage()" x-text="t('clients.usage_close')"></button></div>
+            </div>
+          </template>
+        </div>
+
+        <!-- Key disclosure modal -->
+        <template x-if="newKeyModal.visible">
+          <div class="modal-scrim" @click.self="dismissKeyModal()">
+            <div class="modal">
+              <div class="text-center mb-4">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="1.5" style="margin:0 auto"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <h3 style="margin-top:var(--sp-2)" x-text="t('clients.key_modal_title')"></h3>
+                <p style="font-size:0.8rem;color:var(--text-2);margin-top:var(--sp-1)" x-text="t('clients.key_modal_warning')"></p>
+              </div>
+              <div class="grid grid-2 gap-2 mb-4" style="font-size:0.78rem">
+                <div><span style="color:var(--text-3)" x-text="t('clients.key_modal_client') + ': '"></span><span x-text="newKeyModal.clientName"></span></div>
+                <div><span style="color:var(--text-3)" x-text="t('clients.key_modal_prefix') + ': '"></span><span class="mono" x-text="newKeyModal.keyPrefix"></span></div>
+              </div>
+              <div class="mb-4">
+                <label class="form-label" x-text="t('clients.key_modal_key_label')"></label>
+                <div class="flex gap-2">
+                  <input id="raw-key-input" class="input mono" type="text" :value="newKeyModal.rawKey" readonly style="font-size:0.72rem">
+                  <button class="btn btn-subtle btn-sm" @click="copyKeyToClipboard()" x-text="newKeyModal.copied ? t('clients.key_modal_copied') : t('clients.key_modal_copy')"></button>
+                </div>
+              </div>
+              <label class="flex items-center gap-2 mb-4" style="font-size:0.8rem;cursor:pointer">
+                <input type="checkbox" x-model="newKeyModal.acknowledged">
+                <span x-text="t('clients.key_modal_ack')"></span>
+              </label>
+              <button class="btn btn-primary w-full" @click="dismissKeyModal()" :disabled="!newKeyModal.acknowledged" x-text="t('clients.key_modal_done')"></button>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <!-- ═══ STATUS ═══ -->
+      <section x-show="tab === 'status'" x-cloak>
+        <div class="grid grid-4 gap-4 mb-6">
+          <div class="card">
+            <div class="flex items-center gap-3 mb-2">
+              <span style="width:10px;height:10px;border-radius:50%;animation:pulse-dot 2s infinite" :style="health.status === 'ok' ? 'background:var(--ok)' : health.status === 'degraded' ? 'background:var(--warn)' : 'background:var(--err)'"></span>
+              <h3 x-text="health.status === 'ok' ? t('status.all_operational') : health.status === 'degraded' ? t('status.degraded') : t('status.unreachable')"></h3>
+            </div>
+            <div class="mono" style="font-size:0.75rem;color:var(--text-3)" x-text="window.location.origin"></div>
+          </div>
+          <div class="card"><div style="font-size:0.7rem;color:var(--text-3);margin-bottom:var(--sp-1)" x-text="t('status.environment')"></div><div class="mono" style="font-size:1.1rem;font-weight:600" x-text="gatewayInfo.environment || '—'"></div></div>
+          <div class="card"><div style="font-size:0.7rem;color:var(--text-3);margin-bottom:var(--sp-1)" x-text="t('status.version')"></div><div class="mono" style="font-size:1.1rem;font-weight:600" x-text="gatewayInfo.version || '—'"></div></div>
+          <div class="card"><div style="font-size:0.7rem;color:var(--text-3);margin-bottom:var(--sp-1)" x-text="t('status.uptime')"></div><div class="flex items-center gap-2"><span class="mono" style="font-size:1.1rem;font-weight:600" x-text="uptimeData?.data?.some(d => d.status !== 'no_data') ? (uptimeData.overall_pct + '%') : '—'"></span><span class="badge" :class="uptimeData?.overall_pct > 0 ? 'badge-ok' : 'badge-neutral'" x-text="t('status.uptime_pct')"></span></div></div>
+        </div>
+
+        <div class="card mb-6">
+          <div class="card-head">
+            <div class="card-title" x-text="t('status.uptime')"></div>
+            <div class="flex items-center gap-3">
+              <select class="select" style="width:auto;min-width:100px;font-size:0.75rem" x-model="uptimeProvider" @change="loadUptimeHistory()">
+                <option value="" x-text="t('status.all_providers') || 'All providers'"></option>
+                <template x-for="name in Object.keys(health.providers || {})" :key="name">
+                  <option :value="name" x-text="name"></option>
+                </template>
+              </select>
+              <span class="mono" style="font-size:0.88rem;font-weight:600;color:var(--ok-text)" x-text="(uptimeData?.overall_pct ?? '—') + '%'"></span>
+            </div>
+          </div>
+          <div class="uptime-bar" id="uptime-bar"></div>
+          <div class="flex justify-between mt-2" style="font-size:0.7rem;color:var(--text-faint)"><span>90 days ago</span><span>Today</span></div>
+        </div>
+
+        <div class="card mb-6">
+          <div class="card-head">
+            <div class="card-title" x-text="t('status.providers')"></div>
+            <button class="btn btn-subtle btn-sm" @click="refreshHealth()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          </div>
+          <div class="grid grid-4 gap-3" x-show="health.providers">
+            <template x-for="prov in _providerList()" :key="prov.name">
+              <div class="card" :class="prov.ok ? 'provider-ok' : 'provider-err'">
+                <div class="flex items-center justify-between mb-2">
+                  <span style="font-weight:600;text-transform:capitalize" x-text="prov.name"></span>
+                  <span class="badge" :class="prov.ok ? 'badge-ok' : 'badge-err'"><span class="badge-dot"></span> <span x-text="prov.ok ? t('status.operational') : t('status.unreachable')"></span></span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span style="font-size:0.78rem;color:var(--text-3)" x-text="t('status.p95_latency')"></span>
+                  <span class="mono" style="font-size:0.85rem;font-weight:600" :style="prov.latency > 1000 ? 'color:var(--warn-text)' : ''" x-text="prov.latency ? prov.latency + '  ms' : '—'"></span>
+                </div>
+                <div class="progress mt-2" style="height:5px"><div class="progress-fill" :style="'width:' + Math.min((prov.latency || 100) / 20, 100) + '%;background:' + (prov.ok ? 'var(--ok)' : 'var(--err)')"></div></div>
+              </div>
+            </template>
+          </div>
+          <div x-show="healthLoading" style="color:var(--text-3);font-size:0.8rem" x-text="t('status.refreshing')"></div>
+        </div>
+
+        <div class="card mb-6">
+          <div class="card-head"><div class="card-title" x-text="t('status.api_endpoints')"></div></div>
+          <div class="flex flex-col gap-2">
+            <template x-for="ep in endpoints" :key="ep.path">
+              <div class="flex items-center gap-3" style="padding:var(--sp-2) 0;border-bottom:1px solid var(--border)">
+                <span class="method-chip" :class="'method-' + ep.method.toLowerCase()" x-text="ep.method"></span>
+                <span class="mono" style="font-size:0.78rem" x-text="ep.path"></span>
+                <span style="font-size:0.75rem;color:var(--text-3);flex:1" x-text="t(ep.desc)"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><div class="card-title" x-text="t('status.recent_incidents')"></div></div>
+          <div class="empty-state" style="padding:var(--sp-6)">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="1.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22,4 12,14.01 9,11.01"/></svg>
+            <p x-text="t('status.no_incidents')"></p>
+          </div>
+        </div>
+
+        <div class="card mt-4">
+          <div class="card-head"><div class="card-title">SBOM</div></div>
+          <div style="padding:var(--sp-4)">
+            <p style="font-size:0.85rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="t('status.sbom_desc')"></p>
+            <button class="btn btn-ghost btn-sm" @click="downloadFile('/v1/admin/compliance/sbom', 'sbom.json')" x-text="t('status.sbom_download')"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ API DOCS ═══ -->
+      <section x-show="tab === 'docs' && !viewAsUser" x-cloak>
+        <div class="grid grid-2 gap-4 mb-6">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title" x-text="t('docs.base_url')"></div>
+              <div class="flex gap-2"><span class="badge badge-info">v1</span><span class="badge badge-ok" x-text="t('docs.openai_compat')"></span></div>
+            </div>
+            <div class="code-block" x-text="window.location.origin"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title" x-text="t('docs.auth_title')"></div></div>
+            <p style="font-size:0.8rem;color:var(--text-2);margin-bottom:var(--sp-3)" x-text="t('docs.auth_desc')"></p>
+            <div class="code-block">Authorization: Bearer gw-your-api-key</div>
+          </div>
+        </div>
+
+        <h3 class="mb-4" x-text="t('docs.endpoints')"></h3>
+        <template x-for="ep in docsEndpoints" :key="ep.path">
+          <div class="accordion-item">
+            <button class="accordion-trigger" @click="ep.open = !ep.open" :aria-expanded="ep.open">
+              <span class="method-chip" :class="'method-' + ep.method.toLowerCase()" x-text="ep.method"></span>
+              <span class="mono" style="font-size:0.8rem" x-text="ep.path"></span>
+              <span style="font-size:0.75rem;color:var(--text-3);flex:1;text-align:left;margin-left:var(--sp-2)" x-text="ep.desc"></span>
+              <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6,9 12,15 18,9"/></svg>
+            </button>
+            <div class="accordion-body" x-show="ep.open" x-cloak>
+              <div class="seg mb-3">
+                <button class="seg-item" :class="ep.lang === 'curl' && 'active'" @click="ep.lang = 'curl'">cURL</button>
+                <button class="seg-item" :class="ep.lang === 'python' && 'active'" @click="ep.lang = 'python'">Python</button>
+                <button class="seg-item" :class="ep.lang === 'js' && 'active'" @click="ep.lang = 'js'">JavaScript</button>
+              </div>
+              <div class="code-block" style="position:relative">
+                <pre x-text="ep.samples[ep.lang]"></pre>
+                <button class="btn btn-ghost btn-sm copy-btn" @click="copyText(ep.samples[ep.lang]); showToast(t('common.copied'))" style="position:absolute;top:8px;right:8px;opacity:1">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+              </div>
+              <template x-if="ep.response">
+                <div class="mt-4">
+                  <div style="font-size:0.72rem;font-weight:600;color:var(--text-3);margin-bottom:var(--sp-2)" x-text="t('docs.response')"></div>
+                  <div class="code-block"><pre x-text="ep.response"></pre></div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           DLP Configuration
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'dlp-config' && !viewAsUser" x-cloak>
+
+        <!-- Filter bar -->
+        <div class="filter-bar mb-6">
+          <select class="select" style="width:auto;min-width:160px" x-model="dlpCategoryFilter">
+            <option value="" x-text="t('dlp_config.all_categories')"></option>
+            <option value="SECRETS" x-text="t('dlp.cat_secrets')"></option>
+            <option value="PII" x-text="t('dlp.cat_pii')"></option>
+            <option value="SENSITIVE_NATIONAL_ID" x-text="t('dlp.cat_national_id')"></option>
+            <option value="FINANCIAL" x-text="t('dlp.cat_financial')"></option>
+            <option value="INTERNAL" x-text="t('dlp.cat_internal')"></option>
+          </select>
+          <div style="margin-left:auto" class="flex gap-2">
+            <button class="btn btn-subtle btn-sm" @click="seedDlpRules()" :disabled="dlpSeedLoading" x-text="dlpSeedLoading ? t('common.loading') : t('dlp_config.seed_rules')"></button>
+            <button class="btn btn-primary btn-sm" @click="openDlpDrawer('create')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span x-text="t('dlp_config.new_rule')"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Rules table -->
+        <div class="card mb-6">
+          <div class="card-head">
+            <div class="card-title" x-text="t('dlp_config.rules_title')"></div>
+            <span class="badge badge-neutral" x-text="dlpRules.total + ' ' + t('dlp_config.rules_count')"></span>
+          </div>
+          <div x-show="dlpRules.loading" class="skeleton" style="height:200px"></div>
+          <div x-show="!dlpRules.loading && filteredDlpRules.length === 0" class="empty-state"><p x-text="t('dlp_config.no_rules')"></p></div>
+          <div x-show="!dlpRules.loading && filteredDlpRules.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('dlp_config.col_name')"></th>
+                <th x-text="t('dlp_config.col_category')"></th>
+                <th x-text="t('dlp_config.col_severity')"></th>
+                <th x-text="t('dlp_config.col_pattern')"></th>
+                <th x-text="t('dlp_config.col_status')"></th>
+                <th x-text="t('dlp_config.col_actions')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="rule in filteredDlpRules" :key="rule.id">
+                  <tr>
+                    <td>
+                      <div style="font-weight:550" x-text="rule.name"></div>
+                      <div style="font-size:0.72rem;color:var(--text-3)" x-show="rule.description" x-text="rule.description"></div>
+                    </td>
+                    <td><span class="badge badge-neutral" x-text="rule.category"></span></td>
+                    <td><span class="badge" :class="rule.severity === 'high' ? 'badge-err' : rule.severity === 'medium' ? 'badge-warn' : 'badge-info'" x-text="rule.severity"></span></td>
+                    <td><code class="mono" style="font-size:0.72rem;max-width:200px;display:inline-block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="rule.pattern"></code></td>
+                    <td><span class="badge" :class="rule.enabled ? 'badge-ok' : 'badge-neutral'" x-text="rule.enabled ? t('dlp_config.enabled') : t('dlp_config.disabled')"></span></td>
+                    <td>
+                      <div class="flex gap-2" style="white-space:nowrap">
+                        <button class="btn btn-ghost btn-sm" @click="openDlpDrawer('edit', rule)" x-text="t('dlp_config.edit')"></button>
+                        <button class="btn btn-ghost btn-sm" @click="toggleDlpRule(rule)" x-text="rule.enabled ? t('dlp_config.disable') : t('dlp_config.enable')"></button>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Policy Matrix -->
+        <div class="card mb-6">
+          <div class="card-head">
+            <div class="card-title" x-text="t('dlp_config.matrix_title')"></div>
+            <span class="badge" :class="dlpMatrix.source === 'db' ? 'badge-ok' : 'badge-neutral'" x-text="'Source: ' + dlpMatrix.source" class="source-badge"></span>
+          </div>
+          <div x-show="dlpMatrix.loading" class="skeleton" style="height:160px"></div>
+          <div x-show="!dlpMatrix.loading" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('dlp_config.col_category')"></th>
+                <th>Cloud</th>
+                <th>Local</th>
+              </tr></thead>
+              <tbody>
+                <template x-for="cat in ['SECRETS','PII','SENSITIVE_NATIONAL_ID','FINANCIAL','INTERNAL']" :key="cat">
+                  <tr>
+                    <td><span class="badge badge-neutral" x-text="cat"></span></td>
+                    <template x-for="ptype in ['cloud','local']" :key="ptype">
+                      <td>
+                        <select class="select" style="width:auto;min-width:100px"
+                          :value="dlpMatrixAction(ptype, cat)"
+                          @change="setDlpMatrixAction(ptype, cat, $event.target.value)"
+                          :disabled="dlpMatrixSaving === (ptype + ':' + cat)">
+                          <option value="BLOCK">BLOCK</option>
+                          <option value="WARN">WARN</option>
+                          <option value="ALLOW">ALLOW</option>
+                        </select>
+                      </td>
+                    </template>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Regex Test -->
+        <div class="card">
+          <div class="card-head"><div class="card-title" x-text="t('dlp_config.test_title')"></div></div>
+          <div style="padding:var(--sp-4)">
+            <div class="grid grid-2 gap-4">
+              <div class="form-group">
+                <label class="form-label" x-text="t('dlp_config.test_pattern')"></label>
+                <input class="input mono" x-model="dlpTest.pattern" placeholder="\\b[A-Za-z0-9+/]{40}\\b">
+              </div>
+              <div class="form-group">
+                <label class="form-label" x-text="t('dlp_config.test_sample')"></label>
+                <textarea class="textarea" x-model="dlpTest.sampleText" rows="3" placeholder="Paste sample text..."></textarea>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 mt-4">
+              <button class="btn btn-primary btn-sm" @click="testDlpRegex()" :disabled="dlpTest.loading || !dlpTest.pattern.trim() || !dlpTest.sampleText.trim()" x-text="dlpTest.loading ? t('common.loading') : t('dlp_config.test_run')"></button>
+              <template x-if="dlpTest.result">
+                <span class="badge" :class="dlpTest.result.valid ? 'badge-ok' : 'badge-err'" x-text="dlpTest.result.valid ? (dlpTest.result.match_count + ' matches') : (dlpTest.result.error?.message || 'Invalid')"></span>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- DLP Hit Stats -->
+        <div class="card mt-6">
+          <div class="card-head">
+            <div class="card-title">Rule Hit Stats</div>
+            <div class="flex items-center gap-2">
+              <select class="select" style="width:auto;min-width:100px" x-model.number="dlpStats.days" @change="loadDlpStats()">
+                <option value="7">7 days</option>
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+              </select>
+              <span class="badge badge-neutral" x-text="dlpStats.total_hits + ' total hits'"></span>
+            </div>
+          </div>
+          <div x-show="dlpStats.loading" class="skeleton" style="height:100px"></div>
+          <div x-show="!dlpStats.loading && dlpStats.stats.length === 0" class="empty-state"><p>No DLP hits recorded in this period.</p></div>
+          <div x-show="!dlpStats.loading && dlpStats.stats.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>Rule</th>
+                <th>Category</th>
+                <th>Severity</th>
+                <th>Hits</th>
+                <th>Last Hit</th>
+              </tr></thead>
+              <tbody>
+                <template x-for="s in dlpStats.stats" :key="s.rule_name">
+                  <tr>
+                    <td style="font-weight:550" x-text="s.rule_name"></td>
+                    <td><span class="badge badge-neutral" x-text="s.category"></span></td>
+                    <td><span class="badge" :class="s.severity === 'high' ? 'badge-err' : s.severity === 'medium' ? 'badge-warn' : 'badge-info'" x-text="s.severity"></span></td>
+                    <td class="mono" style="font-weight:680" x-text="s.hit_count"></td>
+                    <td class="mono" style="font-size:0.75rem" x-text="fmtTimeFull(s.last_hit)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- DLP Rule Drawer -->
+        <div class="drawer-scrim" :class="dlpDrawer.open && 'open'" @click="closeDlpDrawer()"></div>
+        <div class="drawer" :class="dlpDrawer.open && 'open'">
+          <div class="drawer-header">
+            <h3 x-text="dlpDrawer.mode === 'edit' ? t('dlp_config.edit_rule') : t('dlp_config.create_rule')"></h3>
+            <button class="btn-icon" @click="closeDlpDrawer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="drawer-body">
+            <div x-show="dlpDrawer.error" style="padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--err-weak);border-radius:var(--radius-sm);color:var(--err-text);font-size:0.8rem" x-text="dlpDrawer.error"></div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('dlp_config.field_name')"></label>
+              <input class="input" x-model="dlpDrawer.name" maxlength="100">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('dlp_config.field_category')"></label>
+              <select class="select" x-model="dlpDrawer.category">
+                <option value="SECRETS">SECRETS</option><option value="PII">PII</option><option value="SENSITIVE_NATIONAL_ID">SENSITIVE_NATIONAL_ID</option><option value="FINANCIAL">FINANCIAL</option><option value="INTERNAL">INTERNAL</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('dlp_config.field_severity')"></label>
+              <select class="select" x-model="dlpDrawer.severity">
+                <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('dlp_config.field_pattern')"></label>
+              <textarea class="textarea mono" x-model="dlpDrawer.pattern" rows="3" maxlength="2000"></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label"><span x-text="t('dlp_config.field_description')"></span> <span style="color:var(--text-faint)">(optional)</span></label>
+              <textarea class="textarea" x-model="dlpDrawer.description" rows="2" maxlength="1000"></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label flex items-center gap-2">
+                <input type="checkbox" x-model="dlpDrawer.enabled">
+                <span x-text="t('dlp_config.field_enabled')"></span>
+              </label>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('approvals.reason_col')"></label>
+              <input class="input" x-model="dlpDrawer.reason" maxlength="500" :placeholder="t('approvals.reason_prompt')">
+            </div>
+          </div>
+          <div class="drawer-footer">
+            <button class="btn btn-subtle" @click="closeDlpDrawer()" x-text="t('common.cancel')"></button>
+            <button class="btn btn-primary" @click="saveDlpRule()" :disabled="dlpDrawer.loading || !dlpDrawer.name.trim() || !dlpDrawer.pattern.trim()" x-text="dlpDrawer.loading ? t('common.loading') : (dlpDrawer.mode === 'edit' ? t('dlp_config.save_edit') : t('dlp_config.save_create'))"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           Rate Limits
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'rate-limits' && !viewAsUser" x-cloak>
+        <div x-show="rlTiers.loading" class="grid grid-3 gap-4">
+          <template x-for="i in 3"><div class="card skeleton" style="height:180px"></div></template>
+        </div>
+        <div x-show="!rlTiers.loading" class="grid grid-3 gap-4">
+          <template x-for="tier in rlTiers.list" :key="tier.tier">
+            <div class="card">
+              <div class="card-head">
+                <div class="flex items-center gap-2">
+                  <span class="badge" :class="rlTierBadge(tier.tier)" x-text="tier.tier" style="text-transform:capitalize"></span>
+                  <span class="badge badge-neutral source-badge" x-text="'Source: ' + tier.source"></span>
+                </div>
+                <button class="btn btn-ghost btn-sm" x-show="rlEdit.tier !== tier.tier" @click="startRlEdit(tier)" x-text="t('rate_limits.edit')"></button>
+              </div>
+              <!-- Display mode -->
+              <div x-show="rlEdit.tier !== tier.tier" style="padding:var(--sp-4)" class="flex flex-col gap-4">
+                <div>
+                  <div class="form-label" x-text="t('rate_limits.rpm')"></div>
+                  <div class="mono" style="font-size:1.5rem;font-weight:680" x-text="tier.rpm.toLocaleString()"></div>
+                  <div style="font-size:0.72rem;color:var(--text-3)" x-text="t('rate_limits.rpm_desc')"></div>
+                </div>
+                <div>
+                  <div class="form-label" x-text="t('rate_limits.tpd')"></div>
+                  <div class="mono" style="font-size:1.5rem;font-weight:680" x-text="tier.tpd.toLocaleString()"></div>
+                  <div style="font-size:0.72rem;color:var(--text-3)" x-text="t('rate_limits.tpd_desc')"></div>
+                </div>
+              </div>
+              <!-- Edit mode -->
+              <div x-show="rlEdit.tier === tier.tier" style="padding:var(--sp-4)" class="flex flex-col gap-3">
+                <div class="form-group">
+                  <label class="form-label" x-text="t('rate_limits.rpm')"></label>
+                  <input class="input" type="number" x-model.number="rlEdit.rpm" min="0" max="10000">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" x-text="t('rate_limits.tpd')"></label>
+                  <input class="input" type="number" x-model.number="rlEdit.tpd" min="0" max="100000000">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" x-text="t('approvals.reason_col')"></label>
+                  <input class="input" x-model="rlEdit.reason" maxlength="500" :placeholder="t('approvals.reason_prompt')">
+                </div>
+                <div x-show="rlEdit.error" style="color:var(--err);font-size:0.8rem" x-text="rlEdit.error"></div>
+                <div class="flex gap-2">
+                  <button class="btn btn-subtle btn-sm" @click="cancelRlEdit()" x-text="t('common.cancel')"></button>
+                  <button class="btn btn-primary btn-sm" @click="saveRlTier()" :disabled="rlEdit.loading" x-text="rlEdit.loading ? t('common.loading') : t('rate_limits.save')"></button>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+        <!-- Client Overrides -->
+        <div class="card mt-6">
+          <div class="card-head">
+            <div class="card-title" x-text="t('rate_limits.overrides_title')"></div>
+            <button class="btn btn-primary btn-sm" @click="openRlOverrideForm()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span x-text="t('rate_limits.new_override')"></span>
+            </button>
+          </div>
+          <div x-show="rlOverrides.loading" class="skeleton" style="height:100px"></div>
+          <div x-show="!rlOverrides.loading && rlOverrides.list.length === 0" class="empty-state"><p x-text="t('rate_limits.no_overrides')"></p></div>
+          <div x-show="!rlOverrides.loading && rlOverrides.list.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('rate_limits.col_client')"></th>
+                <th x-text="t('rate_limits.col_rpm')"></th>
+                <th x-text="t('rate_limits.col_tpd')"></th>
+                <th x-text="t('rate_limits.col_reason')"></th>
+                <th></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="ov in rlOverrides.list" :key="ov.id">
+                  <tr>
+                    <td class="mono" style="font-size:0.75rem" x-text="ov.client_id.substring(0,8) + '...'"></td>
+                    <td class="mono" x-text="ov.rpm !== null ? ov.rpm : '—'"></td>
+                    <td class="mono" x-text="ov.tpd !== null ? ov.tpd.toLocaleString() : '—'"></td>
+                    <td style="font-size:0.8rem" x-text="ov.reason || '—'"></td>
+                    <td><button class="btn btn-ghost btn-sm" style="color:var(--err)" @click="deleteRlOverride(ov.client_id)">Delete</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Override form (inline) -->
+          <div x-show="rlOverrideForm.open" style="padding:var(--sp-4);border-top:1px solid var(--border)">
+            <div class="grid grid-4 gap-3">
+              <div class="form-group">
+                <label class="form-label" x-text="t('rate_limits.col_client')"></label>
+                <select class="select" x-model="rlOverrideForm.clientId">
+                  <option value="">Select client...</option>
+                  <template x-for="c in clients.list" :key="c.id">
+                    <option :value="c.id" x-text="c.name + ' (' + c.key_prefix + '...)'"></option>
+                  </template>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">RPM <span style="color:var(--text-faint)">(optional)</span></label>
+                <input class="input" type="number" x-model="rlOverrideForm.rpm" min="0" max="10000" placeholder="Tier default">
+              </div>
+              <div class="form-group">
+                <label class="form-label">TPD <span style="color:var(--text-faint)">(optional)</span></label>
+                <input class="input" type="number" x-model="rlOverrideForm.tpd" min="0" max="100000000" placeholder="Tier default">
+              </div>
+              <div class="form-group">
+                <label class="form-label" x-text="t('rate_limits.col_reason')"></label>
+                <input class="input" x-model="rlOverrideForm.reason" maxlength="500" placeholder="Optional">
+              </div>
+            </div>
+            <div x-show="rlOverrideForm.error" style="color:var(--err);font-size:0.8rem;margin-top:var(--sp-2)" x-text="rlOverrideForm.error"></div>
+            <div class="flex gap-2 mt-4">
+              <button class="btn btn-subtle btn-sm" @click="closeRlOverrideForm()" x-text="t('common.cancel')"></button>
+              <button class="btn btn-primary btn-sm" @click="saveRlOverride()" :disabled="rlOverrideForm.loading || !rlOverrideForm.clientId" x-text="rlOverrideForm.loading ? t('common.loading') : t('rate_limits.save')"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           Compliance
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'compliance' && !viewAsUser" x-cloak>
+        <!-- Sub-tab bar -->
+        <div class="subtab-bar">
+          <button class="subtab-btn" :class="complianceSubTab === 'overview' && 'active'" @click="switchComplianceSubTab('overview')" x-text="t('compliance.sub_overview')"></button>
+          <button class="subtab-btn" :class="complianceSubTab === 'exports' && 'active'" @click="switchComplianceSubTab('exports')" x-text="t('compliance.sub_exports')"></button>
+          <button class="subtab-btn" :class="complianceSubTab === 'dpa' && 'active'" @click="switchComplianceSubTab('dpa')" x-text="t('compliance.sub_dpa')"></button>
+          <button class="subtab-btn" :class="complianceSubTab === 'dsar' && 'active'" @click="switchComplianceSubTab('dsar')" x-text="t('compliance.sub_dsar')"></button>
+          <button class="subtab-btn" :class="complianceSubTab === 'purposes' && 'active'" @click="switchComplianceSubTab('purposes')" x-text="t('compliance.sub_purposes')"></button>
+          <button class="subtab-btn" :class="complianceSubTab === 'integrity' && 'active'" @click="switchComplianceSubTab('integrity')" x-text="t('compliance.sub_integrity')"></button>
+        </div>
+
+        <!-- Overview sub-tab -->
+        <div x-show="complianceSubTab === 'overview'">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title" x-text="t('compliance.title')"></div>
+              <button class="btn btn-subtle btn-sm" @click="loadCompliance()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+            <div x-show="compliance.loading" class="skeleton" style="height:300px"></div>
+            <div x-show="!compliance.loading" class="tbl-wrap">
+              <table class="tbl">
+                <thead><tr>
+                  <th></th>
+                  <th x-text="t('compliance.col_control')"></th>
+                  <th x-text="t('compliance.col_status')"></th>
+                  <th x-text="t('compliance.col_detail')"></th>
+                  <th x-text="t('compliance.col_frameworks')"></th>
+                </tr></thead>
+                <tbody>
+                  <template x-for="c in compliance.controls" :key="c.id">
+                    <tr>
+                      <td style="font-size:1.1rem;text-align:center" x-text="complianceIcon(c.status)"></td>
+                      <td style="font-weight:550" x-text="c.name"></td>
+                      <td><span class="badge" :class="complianceBadge(c.status)" x-text="c.status"></span></td>
+                      <td style="font-size:0.8rem;color:var(--text-3)" x-text="c.detail"></td>
+                      <td>
+                        <div class="flex gap-1" style="flex-wrap:wrap">
+                          <template x-for="f in c.frameworks" :key="f">
+                            <span class="badge badge-neutral" style="font-size:0.65rem" x-text="f"></span>
+                          </template>
+                        </div>
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <div x-show="compliance.disclaimer" style="padding:var(--sp-4);font-size:0.75rem;color:var(--text-faint);border-top:1px solid var(--border)">
+              <span x-text="compliance.disclaimer"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Exports sub-tab -->
+        <div x-show="complianceSubTab === 'exports'">
+          <div class="grid grid-2" style="gap:var(--sp-4)">
+            <div class="card">
+              <div class="card-head"><div class="card-title" x-text="t('compliance.dpia_title')"></div></div>
+              <div style="padding:var(--sp-4)">
+                <p style="font-size:0.85rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="t('compliance.dpia_desc')"></p>
+                <div class="flex gap-2">
+                  <button class="btn btn-ghost btn-sm" @click="dpiaExport('json')" x-text="t('compliance.dpia_json')"></button>
+                  <button class="btn btn-ghost btn-sm" @click="dpiaExport('markdown')" x-text="t('compliance.dpia_markdown')"></button>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div class="card-title" x-text="t('compliance.ropa_title')"></div></div>
+              <div style="padding:var(--sp-4)">
+                <p style="font-size:0.85rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="t('compliance.ropa_desc')"></p>
+                <div class="flex gap-2">
+                  <button class="btn btn-ghost btn-sm" @click="ropaExport('json')" x-text="t('compliance.ropa_json')"></button>
+                  <button class="btn btn-ghost btn-sm" @click="ropaExport('markdown')" x-text="t('compliance.ropa_markdown')"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="card mt-4">
+            <div class="card-head"><div class="card-title" x-text="t('compliance.nis2_title')"></div></div>
+            <div style="padding:var(--sp-4)">
+              <p style="font-size:0.85rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="t('compliance.nis2_desc')"></p>
+              <button class="btn btn-ghost btn-sm" @click="downloadNis2Playbook()" x-text="t('compliance.nis2_download')"></button>
+            </div>
+          </div>
+          <div class="grid grid-2 mt-4" style="gap:var(--sp-4)">
+            <div class="card">
+              <div class="card-head"><div class="card-title" x-text="t('compliance.policy_bundle_title')"></div></div>
+              <div style="padding:var(--sp-4)">
+                <p style="font-size:0.85rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="t('compliance.policy_bundle_desc')"></p>
+                <button class="btn btn-ghost btn-sm" @click="downloadFile('/v1/admin/compliance/policy-bundle', 'governance-policies.zip')" x-text="t('compliance.policy_bundle_download')"></button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div class="card-title" x-text="t('compliance.evidence_bundle_title')"></div></div>
+              <div style="padding:var(--sp-4)">
+                <p style="font-size:0.85rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="t('compliance.evidence_bundle_desc')"></p>
+                <button class="btn btn-ghost btn-sm" @click="downloadFile('/v1/admin/compliance/evidence-bundle', 'audit-evidence.zip')" x-text="t('compliance.evidence_bundle_download')"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- DPA Register sub-tab -->
+        <div x-show="complianceSubTab === 'dpa'">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title" x-text="t('compliance.dpa_title')"></div>
+              <button class="btn btn-subtle btn-sm" @click="loadDpaRecords()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+            <div x-show="dpaRecords.loading" class="skeleton" style="height:200px"></div>
+            <div x-show="!dpaRecords.loading" class="tbl-wrap">
+              <table class="tbl">
+                <thead><tr>
+                  <th x-text="t('compliance.dpa_col_provider')"></th>
+                  <th x-text="t('compliance.dpa_col_signed')"></th>
+                  <th x-text="t('compliance.dpa_col_scc')"></th>
+                  <th x-text="t('compliance.dpa_col_review')"></th>
+                  <th x-text="t('compliance.dpa_col_doc')"></th>
+                  <th></th>
+                </tr></thead>
+                <tbody>
+                  <template x-for="d in dpaRecords.items" :key="d.id">
+                    <tr>
+                      <td style="font-weight:550" x-text="d.provider_display_name || d.provider_key"></td>
+                      <td x-text="d.dpa_signed_date || '—'"></td>
+                      <td><span class="badge" :class="d.scc_required ? (d.scc_status === 'signed' ? 'badge-ok' : 'badge-warn') : 'badge-neutral'" x-text="d.scc_required ? (d.scc_status || 'pending') : 'N/A'"></span></td>
+                      <td x-text="d.review_due_date || '—'"></td>
+                      <td><a x-show="d.dpa_document_url" :href="d.dpa_document_url" target="_blank" class="link" x-text="t('compliance.dpa_view_doc')">View</a></td>
+                      <td><button class="btn btn-ghost btn-sm" style="color:var(--err)" @click="deleteDpaRecord(d.id)">✕</button></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+              <div x-show="!dpaRecords.loading && dpaRecords.items.length === 0" style="padding:var(--sp-4);text-align:center;color:var(--text-faint)" x-text="t('compliance.dpa_empty')"></div>
+            </div>
+            <div style="padding:var(--sp-4);border-top:1px solid var(--border)">
+              <div style="font-size:0.8rem;font-weight:600;margin-bottom:var(--sp-2)" x-text="t('compliance.dpa_add_title')"></div>
+              <div class="flex gap-2 items-end" style="flex-wrap:wrap">
+                <div>
+                  <label style="font-size:0.7rem;color:var(--text-3);display:block;margin-bottom:2px" x-text="t('compliance.dpa_col_provider')"></label>
+                  <select class="select" style="min-width:160px" x-model="dpaForm.provider_key">
+                    <option value="">—</option>
+                    <template x-for="p in (health.providers ? Object.keys(health.providers) : [])" :key="p">
+                      <option :value="p" x-text="p"></option>
+                    </template>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size:0.7rem;color:var(--text-3);display:block;margin-bottom:2px" x-text="t('compliance.dpa_col_signed')"></label>
+                  <input class="input" type="date" x-model="dpaForm.dpa_signed_date" style="width:150px">
+                </div>
+                <div>
+                  <label style="font-size:0.7rem;color:var(--text-3);display:block;margin-bottom:2px" x-text="t('compliance.dpa_col_doc')"></label>
+                  <input class="input" type="url" x-model="dpaForm.dpa_document_url" placeholder="https://..." style="width:220px">
+                </div>
+                <div>
+                  <label style="font-size:0.7rem;color:var(--text-3);display:block;margin-bottom:2px">SCC</label>
+                  <select class="select" style="min-width:120px" x-model="dpaForm.scc_status">
+                    <option value="not_required">Not required</option>
+                    <option value="pending">Pending</option>
+                    <option value="signed">Signed</option>
+                  </select>
+                </div>
+                <button class="btn btn-primary btn-sm" @click="createDpaRecord()" :disabled="!dpaForm.provider_key" x-text="t('compliance.dpa_add_btn')"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Data Subject (DSAR) sub-tab -->
+        <div x-show="complianceSubTab === 'dsar'">
+          <div class="card">
+            <div class="card-head"><div class="card-title" x-text="t('compliance.dsar_title')"></div></div>
+            <div style="padding:var(--sp-4)">
+              <p style="font-size:0.85rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="t('compliance.dsar_desc')"></p>
+              <div class="flex gap-2 items-end" style="flex-wrap:wrap">
+                <div style="flex:1;min-width:200px">
+                  <label style="font-size:0.75rem;color:var(--text-3);display:block;margin-bottom:var(--sp-1)" x-text="t('compliance.dsar_by_client')"></label>
+                  <select class="select" x-model="dsarClientId" @change="dsarResult = null">
+                    <option value="">—</option>
+                    <template x-for="cl in clients" :key="cl.id">
+                      <option :value="cl.id" x-text="cl.name + ' (' + cl.id.substring(0,8) + '...)'"></option>
+                    </template>
+                  </select>
+                </div>
+                <div style="flex:1;min-width:200px">
+                  <label style="font-size:0.75rem;color:var(--text-3);display:block;margin-bottom:var(--sp-1)" x-text="t('compliance.dsar_by_email')"></label>
+                  <input class="input" type="text" list="dsar-email-list" x-model="dsarEmail" placeholder="user@company.com" @keyup.enter="dsarLookupByEmail()">
+                  <datalist id="dsar-email-list">
+                    <template x-for="u in dsarKnownUsers" :key="u.email">
+                      <option :value="u.email" x-text="u.name ? (u.name + ' — ' + u.email) : u.email"></option>
+                    </template>
+                  </datalist>
+                </div>
+                <button class="btn btn-primary btn-sm" @click="dsarClientId ? dsarLookup() : dsarLookupByEmail()" :disabled="dsarLoading || (!dsarClientId && !dsarEmail)" x-text="dsarLoading ? '...' : t('compliance.dsar_search')"></button>
+              </div>
+            </div>
+          </div>
+          <div x-show="dsarResult" class="card mt-4">
+            <div class="card-head"><div class="card-title" x-text="t('compliance.dsar_results')"></div></div>
+            <div style="padding:var(--sp-4)">
+              <div class="grid grid-2 gap-4 mb-4">
+                <div><span style="font-size:0.75rem;color:var(--text-3)" x-text="t('compliance.dsar_audit_count')"></span><div class="mono" style="font-size:1.2rem;font-weight:600" x-text="dsarResult?.audit_records?.count ?? 0"></div></div>
+                <div><span style="font-size:0.75rem;color:var(--text-3)" x-text="t('compliance.dsar_usage_count')"></span><div class="mono" style="font-size:1.2rem;font-weight:600" x-text="dsarResult?.usage_records?.count ?? 0"></div></div>
+              </div>
+              <div style="font-size:0.8rem;color:var(--text-3)">
+                <div x-text="'Models: ' + (dsarResult?.models_used?.join(', ') || 'none')"></div>
+                <div x-text="'Period: ' + (dsarResult?.audit_records?.date_range?.earliest?.substring(0,10) || '—') + ' → ' + (dsarResult?.audit_records?.date_range?.latest?.substring(0,10) || '—')"></div>
+                <div x-text="'Exported by: ' + (dsarResult?.exported_by || '—') + ' at ' + (dsarResult?.exported_at?.substring(0,19) || '—')"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Processing Purposes sub-tab -->
+        <div x-show="complianceSubTab === 'purposes'">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title" x-text="t('compliance.purposes_title')"></div>
+              <button class="btn btn-subtle btn-sm" @click="loadPurposes()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+            <div x-show="purposes.loading" class="skeleton" style="height:200px"></div>
+            <div x-show="!purposes.loading" class="tbl-wrap">
+              <table class="tbl">
+                <thead><tr>
+                  <th x-text="t('compliance.purposes_col_purpose')"></th>
+                  <th x-text="t('compliance.purposes_col_basis')"></th>
+                  <th x-text="t('compliance.purposes_col_categories')"></th>
+                  <th x-text="t('compliance.purposes_col_retention')"></th>
+                  <th></th>
+                </tr></thead>
+                <tbody>
+                  <template x-for="p in purposes.items" :key="p.id">
+                    <tr>
+                      <td style="font-weight:550"><div x-text="p.purpose"></div><div style="font-size:0.75rem;color:var(--text-faint)" x-text="p.description || ''"></div></td>
+                      <td><span class="badge badge-neutral" x-text="p.lawful_basis"></span></td>
+                      <td style="font-size:0.8rem" x-text="(p.data_categories || []).join(', ') || '—'"></td>
+                      <td x-text="p.retention_days ? p.retention_days + 'd' : '—'"></td>
+                      <td><button class="btn btn-ghost btn-sm" style="color:var(--err)" @click="deletePurpose(p.id)">✕</button></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+              <div x-show="!purposes.loading && purposes.items.length === 0" style="padding:var(--sp-4);text-align:center;color:var(--text-faint)" x-text="t('compliance.purposes_empty')"></div>
+            </div>
+            <!-- Add form -->
+            <div style="padding:var(--sp-4);border-top:1px solid var(--border)">
+              <div style="font-size:0.8rem;font-weight:600;margin-bottom:var(--sp-2)" x-text="t('compliance.purposes_add_title')"></div>
+              <div class="flex gap-2 items-end" style="flex-wrap:wrap">
+                <div style="flex:1;min-width:180px">
+                  <label style="font-size:0.7rem;color:var(--text-3);display:block;margin-bottom:2px" x-text="t('compliance.purposes_col_purpose')"></label>
+                  <input class="input" type="text" x-model="purposeForm.purpose" placeholder="e.g. LLM API Request Processing">
+                </div>
+                <div>
+                  <label style="font-size:0.7rem;color:var(--text-3);display:block;margin-bottom:2px" x-text="t('compliance.purposes_col_basis')"></label>
+                  <select class="select" style="min-width:160px" x-model="purposeForm.lawful_basis">
+                    <option value="legitimate_interest">Legitimate Interest</option>
+                    <option value="contract">Contract</option>
+                    <option value="consent">Consent</option>
+                    <option value="legal_obligation">Legal Obligation</option>
+                    <option value="vital_interest">Vital Interest</option>
+                    <option value="public_interest">Public Interest</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size:0.7rem;color:var(--text-3);display:block;margin-bottom:2px" x-text="t('compliance.purposes_col_retention')"></label>
+                  <input class="input" type="number" x-model="purposeForm.retention_days" placeholder="90" style="width:80px">
+                </div>
+                <button class="btn btn-primary btn-sm" @click="createPurpose()" :disabled="!purposeForm.purpose" x-text="t('compliance.purposes_add_btn')"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Audit Integrity sub-tab -->
+        <div x-show="complianceSubTab === 'integrity'">
+          <div class="card">
+            <div class="card-head"><div class="card-title" x-text="t('compliance.integrity_title')"></div></div>
+            <div style="padding:var(--sp-4)">
+              <p style="font-size:0.85rem;color:var(--text-3);margin-bottom:var(--sp-4)" x-text="t('compliance.integrity_desc')"></p>
+              <div class="flex gap-3 items-center mb-4">
+                <button class="btn btn-primary btn-sm" @click="verifyAuditIntegrity()" :disabled="auditIntegrityLoading" x-text="auditIntegrityLoading ? '...' : t('compliance.integrity_verify_btn')"></button>
+                <span class="badge" :class="auditIntegrity === null ? 'badge-neutral' : auditIntegrity?.valid ? 'badge-ok' : auditIntegrity?.valid === false ? 'badge-err' : 'badge-warn'" x-text="auditIntegrity === null ? t('compliance.integrity_not_checked') : auditIntegrity?.valid ? t('compliance.integrity_valid') : auditIntegrity?.valid === false ? t('compliance.integrity_tampered') : auditIntegrity?.error || '?'"></span>
+                <span x-show="auditIntegrity?.records_checked" style="font-size:0.8rem;color:var(--text-3)" x-text="auditIntegrity?.records_checked + ' records checked'"></span>
+              </div>
+              <div x-show="auditIntegrity?.message" style="font-size:0.8rem;color:var(--text-3);padding:var(--sp-2);background:var(--bg-2);border-radius:var(--rad)" x-text="auditIntegrity?.message"></div>
+              <p style="font-size:0.75rem;color:var(--text-faint);margin-top:var(--sp-2)" x-text="t('compliance.integrity_note')"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           Security Config
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'security-config' && !viewAsUser" x-cloak>
+        <div x-show="securityConfig.loading" class="skeleton" style="height:200px"></div>
+        <div x-show="!securityConfig.loading" class="grid grid-2 gap-4">
+          <!-- Output Validator Mode -->
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title" x-text="t('security_config.output_mode')"></div>
+              <span class="badge badge-neutral source-badge" x-text="'Source: ' + securityConfig.output_source"></span>
+            </div>
+            <div style="padding:var(--sp-4)">
+              <p style="font-size:0.8rem;color:var(--text-3);margin-bottom:var(--sp-3)" x-text="t('security_config.output_mode_desc')"></p>
+              <!-- Display mode -->
+              <div x-show="!securityConfigEdit.editing">
+                <div style="font-size:1.2rem;font-weight:600;margin-bottom:var(--sp-3)">
+                  <span class="badge" :class="securityConfig.output_validator_mode === 'block' ? 'badge-err' : securityConfig.output_validator_mode === 'log' ? 'badge-warn' : 'badge-neutral'" x-text="securityConfig.output_validator_mode" style="font-size:0.9rem;padding:var(--sp-2) var(--sp-3)"></span>
+                </div>
+                <button class="btn btn-ghost btn-sm" @click="startSecurityConfigEdit()" x-text="t('rate_limits.edit')"></button>
+              </div>
+              <!-- Edit mode -->
+              <div x-show="securityConfigEdit.editing">
+                <select class="select" x-model="securityConfigEdit.output_validator_mode" style="margin-bottom:var(--sp-3)">
+                  <option value="block" x-text="t('security_config.mode_block')"></option>
+                  <option value="log" x-text="t('security_config.mode_log')"></option>
+                  <option value="off" x-text="t('security_config.mode_off')"></option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Block Threshold -->
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title" x-text="t('security_config.block_threshold')"></div>
+              <span class="badge badge-neutral source-badge" x-text="'Source: ' + securityConfig.threshold_source"></span>
+            </div>
+            <div style="padding:var(--sp-4)">
+              <p style="font-size:0.8rem;color:var(--text-3);margin-bottom:var(--sp-3)" x-text="t('security_config.block_threshold_desc')"></p>
+              <!-- Display mode -->
+              <div x-show="!securityConfigEdit.editing">
+                <div style="font-size:1.2rem;font-weight:600;margin-bottom:var(--sp-3)">
+                  <span class="badge" :class="securityConfig.block_threshold === 'critical' ? 'badge-err' : securityConfig.block_threshold === 'high' ? 'badge-warn' : 'badge-info'" x-text="securityConfig.block_threshold" style="font-size:0.9rem;padding:var(--sp-2) var(--sp-3)"></span>
+                </div>
+              </div>
+              <!-- Edit mode -->
+              <div x-show="securityConfigEdit.editing">
+                <select class="select" x-model="securityConfigEdit.block_threshold" style="margin-bottom:var(--sp-3)">
+                  <option value="critical">Critical only</option>
+                  <option value="high">High + Critical (default)</option>
+                  <option value="medium">Medium + High + Critical</option>
+                  <option value="low">All (Low+)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Save bar (visible when editing) -->
+        <div x-show="securityConfigEdit.editing" class="card mt-4">
+          <div style="padding:var(--sp-4)">
+            <div class="form-group">
+              <label class="form-label" x-text="t('approvals.reason_col')"></label>
+              <input class="input" x-model="securityConfigEdit.reason" maxlength="500" :placeholder="t('approvals.reason_prompt')">
+            </div>
+            <div x-show="securityConfigEdit.error" style="color:var(--err);font-size:0.8rem;margin-bottom:var(--sp-2)" x-text="securityConfigEdit.error"></div>
+            <div class="flex gap-2">
+              <button class="btn btn-subtle btn-sm" @click="cancelSecurityConfigEdit()" x-text="t('common.cancel')"></button>
+              <button class="btn btn-primary btn-sm" @click="saveSecurityConfig()" :disabled="securityConfigEdit.loading" x-text="securityConfigEdit.loading ? t('common.loading') : t('rate_limits.save')"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Transparency -->
+        <div class="card mt-4">
+          <div class="card-head">
+            <div class="card-title" x-text="t('security_config.transparency_title')"></div>
+            <button class="btn btn-subtle btn-sm" x-show="!transparencyEdit.editing" @click="startTransparencyEdit()" x-text="t('rate_limits.edit')"></button>
+          </div>
+          <div style="padding:var(--sp-4)">
+            <p style="font-size:0.8rem;color:var(--text-3);margin-bottom:var(--sp-3)" x-text="t('security_config.transparency_desc')"></p>
+            <!-- Display mode -->
+            <div x-show="!transparencyEdit.editing">
+              <div class="flex items-center gap-3 mb-3">
+                <span class="form-label" x-text="t('security_config.transparency_enabled')"></span>
+                <span class="badge" :class="securityConfig.transparency_enabled ? 'badge-ok' : 'badge-neutral'" x-text="securityConfig.transparency_enabled ? t('common.enabled') : t('common.disabled')"></span>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="form-label" x-text="t('security_config.transparency_mode')"></span>
+                <span class="badge badge-info" x-text="securityConfig.transparency_mode"></span>
+              </div>
+            </div>
+            <!-- Edit mode -->
+            <div x-show="transparencyEdit.editing">
+              <div class="form-group">
+                <div class="flex items-center gap-3">
+                  <input type="checkbox" id="transparency-toggle" x-model="transparencyEdit.enabled" style="width:1rem;height:1rem;cursor:pointer">
+                  <label for="transparency-toggle" style="font-size:0.85rem;cursor:pointer" x-text="t('security_config.transparency_enable_label')"></label>
+                </div>
+              </div>
+              <div class="form-group mt-3">
+                <label class="form-label" x-text="t('security_config.transparency_mode')"></label>
+                <select class="select" x-model="transparencyEdit.mode">
+                  <option value="headers" x-text="t('security_config.transparency_mode_headers')"></option>
+                  <option value="body" x-text="t('security_config.transparency_mode_body')"></option>
+                  <option value="both" x-text="t('security_config.transparency_mode_both')"></option>
+                </select>
+              </div>
+              <div x-show="transparencyEdit.error" style="color:var(--err);font-size:0.8rem;margin:var(--sp-2) 0" x-text="transparencyEdit.error"></div>
+              <div class="flex gap-2 mt-3">
+                <button class="btn btn-subtle btn-sm" @click="cancelTransparencyEdit()" x-text="t('common.cancel')"></button>
+                <button class="btn btn-primary btn-sm" @click="saveTransparencyConfig()" :disabled="transparencyEdit.loading" x-text="transparencyEdit.loading ? t('common.loading') : t('rate_limits.save')"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Alerting / SIEM -->
+        <div class="card mt-4">
+          <div class="card-head">
+            <div class="card-title" x-text="t('alerting.title')"></div>
+            <div class="flex gap-2">
+              <button class="btn btn-subtle btn-sm" x-show="!alertingEdit.editing" @click="startAlertingEdit()" x-text="t('rate_limits.edit')"></button>
+              <button class="btn btn-subtle btn-sm" x-show="alertingConfig.webhook_configured" @click="testAlert()" x-text="t('alerting.test_btn')"></button>
+            </div>
+          </div>
+          <div style="padding:var(--sp-4)">
+            <!-- Display mode -->
+            <div x-show="!alertingEdit.editing">
+              <div class="flex items-center gap-3 mb-4">
+                <span class="form-label" x-text="t('alerting.webhook_url')"></span>
+                <span class="badge" :class="alertingConfig.webhook_configured ? 'badge-ok' : 'badge-neutral'" x-text="alertingConfig.webhook_configured ? alertingConfig.webhook_url : t('alerting.not_configured')"></span>
+              </div>
+              <div class="flex items-center gap-3 mb-4">
+                <span class="form-label" x-text="t('alerting.auth_header')"></span>
+                <span class="badge" :class="alertingConfig.auth_header_configured ? 'badge-ok' : 'badge-neutral'" x-text="alertingConfig.auth_header_configured ? alertingConfig.auth_header : t('alerting.auth_header_not_set')"></span>
+              </div>
+              <div class="flex items-center gap-3 mb-4">
+                <span class="form-label" x-text="t('alerting.format')"></span>
+                <span class="badge badge-neutral" x-text="(alertingConfig.format || 'json').toUpperCase()"></span>
+              </div>
+              <div class="mb-4">
+                <span class="form-label" x-text="t('alerting.enabled_events')"></span>
+                <div class="flex gap-2 mt-2" style="flex-wrap:wrap">
+                  <template x-for="evt in alertingConfig.enabled_events" :key="evt">
+                    <span class="badge badge-info" x-text="evt"></span>
+                  </template>
+                </div>
+              </div>
+              <!-- Per-event webhook URLs (display) -->
+              <div x-show="Object.keys(alertingConfig.webhook_urls || {}).length > 0">
+                <span class="form-label" x-text="t('alerting.per_event_urls')"></span>
+                <div class="tbl-wrap mt-2">
+                  <table class="tbl">
+                    <thead><tr>
+                      <th x-text="t('alerting.col_event')"></th>
+                      <th x-text="t('alerting.col_url')"></th>
+                      <th></th>
+                    </tr></thead>
+                    <tbody>
+                      <template x-for="evtKey in Object.keys(alertingConfig.webhook_urls || {})" :key="evtKey">
+                        <tr>
+                          <td class="mono" style="font-size:0.75rem" x-text="evtKey"></td>
+                          <td style="font-size:0.75rem;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="alertingConfig.webhook_urls[evtKey]"></td>
+                          <td>
+                            <button class="btn btn-ghost btn-sm" @click="testAlertEvent(evtKey === '__default__' ? null : evtKey)" :disabled="alertingTestLoading === evtKey" x-text="alertingTestLoading === evtKey ? '...' : t('alerting.test_btn_short')"></button>
+                          </td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <!-- Edit mode -->
+            <div x-show="alertingEdit.editing">
+              <div class="form-group">
+                <label class="form-label" x-text="t('alerting.webhook_url')"></label>
+                <input class="input" x-model="alertingEdit.webhook_url" placeholder="https://your-siem.example.com/webhook" maxlength="500">
+                <div style="font-size:0.72rem;color:var(--text-3);margin-top:var(--sp-1)" x-text="t('alerting.webhook_url_hint')"></div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" x-text="t('alerting.auth_header')"></label>
+                <input class="input" x-model="alertingEdit.auth_header" :placeholder="t('alerting.auth_header_placeholder')" maxlength="500" autocomplete="off">
+                <div style="font-size:0.72rem;color:var(--text-3);margin-top:var(--sp-1)" x-text="t('alerting.auth_header_hint')"></div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" x-text="t('alerting.format')"></label>
+                <select class="select" x-model="alertingEdit.format">
+                  <option value="json">JSON</option>
+                  <option value="cef">CEF</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" x-text="t('alerting.enabled_events')"></label>
+                <div class="flex flex-col gap-2">
+                  <template x-for="evt in alertingConfig.available_events" :key="evt">
+                    <label class="flex items-center gap-2" style="font-size:0.85rem">
+                      <input type="checkbox" :value="evt" x-model="alertingEdit.enabled_events">
+                      <span x-text="evt"></span>
+                    </label>
+                  </template>
+                </div>
+              </div>
+              <!-- Per-event webhook URLs (edit) -->
+              <div class="form-group">
+                <label class="form-label" x-text="t('alerting.per_event_urls')"></label>
+                <div style="font-size:0.72rem;color:var(--text-3);margin-bottom:var(--sp-2)" x-text="t('alerting.per_event_urls_hint')"></div>
+                <div class="flex flex-col gap-2">
+                  <template x-for="evtType in _alertingEventTypes()" :key="evtType">
+                    <div class="flex items-center gap-2">
+                      <span class="mono" style="font-size:0.72rem;min-width:180px;color:var(--text-2)" x-text="evtType"></span>
+                      <input class="input" style="font-size:0.8rem" x-model="alertingEdit.webhook_urls[evtType]" :placeholder="evtType === '__default__' ? t('alerting.default_url_placeholder') : t('alerting.event_url_placeholder')">
+                      <button class="btn btn-ghost btn-sm" style="flex-shrink:0" @click="testAlertEvent(evtType === '__default__' ? null : evtType)" :disabled="alertingTestLoading === evtType" x-text="alertingTestLoading === evtType ? '...' : t('alerting.test_btn_short')"></button>
+                    </div>
+                  </template>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" x-text="t('approvals.reason_col')"></label>
+                <input class="input" x-model="alertingEdit.reason" maxlength="500">
+              </div>
+              <div x-show="alertingEdit.error" style="color:var(--err);font-size:0.8rem;margin-bottom:var(--sp-2)" x-text="alertingEdit.error"></div>
+              <div class="flex gap-2">
+                <button class="btn btn-subtle btn-sm" @click="cancelAlertingEdit()" x-text="t('common.cancel')"></button>
+                <button class="btn btn-primary btn-sm" @click="saveAlertingConfig()" :disabled="alertingEdit.loading" x-text="alertingEdit.loading ? t('common.loading') : t('rate_limits.save')"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Custom Alert Rules -->
+        <div class="card mt-4">
+          <div class="card-head">
+            <div class="card-title" x-text="t('alert_rules.title')"></div>
+            <button class="btn btn-primary btn-sm" @click="openAlertRuleDrawer('create')" x-text="t('alert_rules.add')"></button>
+          </div>
+          <div x-show="alertRules.loading" class="skeleton" style="height:120px"></div>
+          <div x-show="!alertRules.loading && alertRules.list.length === 0" class="empty-state" style="padding:var(--sp-6)">
+            <p x-text="t('alert_rules.empty')"></p>
+          </div>
+          <div x-show="!alertRules.loading && alertRules.list.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('alert_rules.name')"></th>
+                <th x-text="t('alert_rules.severity')"></th>
+                <th x-text="t('alert_rules.conditions')"></th>
+                <th x-text="t('dlp_config.col_status')"></th>
+                <th x-text="t('dlp_config.col_actions')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="rule in alertRules.list" :key="rule.id">
+                  <tr>
+                    <td style="font-weight:600" x-text="rule.name"></td>
+                    <td><span class="badge" :class="alertSeverityBadge(rule.severity)" x-text="rule.severity"></span></td>
+                    <td class="mono" style="font-size:0.8rem" x-text="(rule.conditions || []).length"></td>
+                    <td>
+                      <span class="badge" :class="rule.enabled !== false ? 'badge-ok' : 'badge-neutral'"
+                            x-text="rule.enabled !== false ? t('dlp_config.enabled') : t('dlp_config.disabled')"></span>
+                    </td>
+                    <td>
+                      <div class="flex gap-1">
+                        <button class="btn btn-ghost btn-sm" @click="openAlertRuleDrawer('edit', rule)" x-text="t('dlp_config.edit')"></button>
+                        <button class="btn btn-ghost btn-sm" @click="testAlertRule(rule.id)" x-text="t('alerting.test_btn_short')"></button>
+                        <button class="btn btn-ghost btn-sm" style="color:var(--err)" @click="deleteAlertRule(rule.id)">&times;</button>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Alert Rule Drawer -->
+        <div class="drawer-scrim" :class="alertRuleDrawer.open && 'open'" @click="closeAlertRuleDrawer()"></div>
+        <div class="drawer" :class="alertRuleDrawer.open && 'open'">
+          <div class="drawer-header">
+            <h3 x-text="alertRuleDrawer.mode === 'edit' ? t('dlp_config.edit_rule') : t('alert_rules.add')"></h3>
+            <button class="btn-icon" @click="closeAlertRuleDrawer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="drawer-body">
+            <div x-show="alertRuleDrawer.error" style="padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--err-weak);border-radius:var(--radius-sm);color:var(--err-text);font-size:0.8rem" x-text="alertRuleDrawer.error"></div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('alert_rules.name')"></label>
+              <input class="input" x-model="alertRuleDrawer.name" maxlength="200">
+            </div>
+            <div class="form-group">
+              <label class="form-label"><span x-text="t('alert_rules.description')"></span> <span style="color:var(--text-faint)">(optional)</span></label>
+              <textarea class="textarea" x-model="alertRuleDrawer.description" rows="2" maxlength="1000"></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('alert_rules.severity')"></label>
+              <select class="select" x-model="alertRuleDrawer.severity">
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('alert_rules.condition_type')"></label>
+              <select class="select" x-model="alertRuleDrawer.condition_type">
+                <option value="per_request" x-text="t('alert_rules.per_request')"></option>
+                <option value="threshold" x-text="t('alert_rules.threshold')"></option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('alert_rules.conditions')"></label>
+              <div class="flex flex-col gap-2">
+                <template x-for="(cond, idx) in alertRuleDrawer.conditions" :key="idx">
+                  <div class="flex items-center gap-2">
+                    <select class="select" style="flex:2;min-width:0;font-size:0.8rem" x-model="cond.field"
+                            @change="cond.operator = getOperatorsForField(cond.field)[0].value">
+                      <option value="model_requested">model_requested</option>
+                      <option value="provider_used">provider_used</option>
+                      <option value="client_id">client_id</option>
+                      <option value="use_case">use_case</option>
+                      <option value="data_region">data_region</option>
+                      <option value="status">status</option>
+                      <option value="security_risk_level">security_risk_level</option>
+                      <option value="total_tokens">total_tokens</option>
+                      <option value="prompt_tokens">prompt_tokens</option>
+                      <option value="completion_tokens">completion_tokens</option>
+                      <option value="hour_of_day">hour_of_day</option>
+                      <option value="latency_ms">latency_ms</option>
+                    </select>
+                    <select class="select" style="flex:1.5;min-width:0;font-size:0.8rem" x-model="cond.operator">
+                      <template x-for="op in getOperatorsForField(cond.field)" :key="op.value">
+                        <option :value="op.value" x-text="op.label"></option>
+                      </template>
+                    </select>
+                    <input class="input" style="flex:2;min-width:0;font-size:0.8rem" x-model="cond.value"
+                           :type="_alertFieldType(cond.field) === 'int' ? 'number' : 'text'" :placeholder="t('alert_rules.value')">
+                    <button class="btn-icon" style="flex-shrink:0;color:var(--err)" @click="removeAlertCondition(idx)"
+                            x-show="alertRuleDrawer.conditions.length > 1">&times;</button>
+                  </div>
+                </template>
+              </div>
+              <button class="btn btn-subtle btn-sm mt-2" @click="addAlertCondition()" x-text="t('alert_rules.add_condition')"></button>
+            </div>
+            <div class="form-group">
+              <label class="form-label"><span x-text="t('alert_rules.webhook_url')"></span> <span style="color:var(--text-faint)">(optional)</span></label>
+              <input class="input" x-model="alertRuleDrawer.webhook_url" placeholder="https://..." maxlength="500">
+              <div style="font-size:0.72rem;color:var(--text-3);margin-top:var(--sp-1)" x-text="t('alert_rules.webhook_hint')"></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('approvals.reason_col')"></label>
+              <input class="input" x-model="alertRuleDrawer.reason" maxlength="500" :placeholder="t('approvals.reason_prompt')">
+            </div>
+          </div>
+          <div class="drawer-footer">
+            <button class="btn btn-subtle" @click="closeAlertRuleDrawer()" x-text="t('common.cancel')"></button>
+            <button class="btn btn-primary" @click="saveAlertRule()"
+                    :disabled="alertRuleDrawer.loading || !alertRuleDrawer.name.trim()"
+                    x-text="alertRuleDrawer.loading ? t('common.loading') : (alertRuleDrawer.mode === 'edit' ? t('dlp_config.save_edit') : t('dlp_config.save_create'))"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           Providers
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'providers' && !viewAsUser" x-cloak>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title" x-text="t('providers.title')"></div>
+            <div class="flex gap-2">
+              <button class="btn btn-subtle btn-sm" @click="exportProviders()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span x-text="t('common.export')"></span>
+              </button>
+              <button class="btn btn-subtle btn-sm" @click="loadProviders()" :title="t('common.refresh')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+          </div>
+          <div x-show="providers.loading" class="skeleton" style="height:200px"></div>
+          <div x-show="!providers.loading && providers.list.length === 0" class="empty-state">
+            <p x-text="t('providers.no_providers')"></p>
+          </div>
+          <div x-show="!providers.loading && providers.list.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('providers.col_key')"></th>
+                <th x-text="t('providers.col_name')"></th>
+                <th x-text="t('providers.col_type')"></th>
+                <th x-text="t('providers.col_region')"></th>
+                <th x-text="t('providers.col_hosting')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="p in providers.list" :key="p.provider_key">
+                  <tr class="clickable" @click="openProviderDrawer(p)">
+                    <td class="mono" style="font-size:0.8rem;font-weight:600" x-text="p.provider_key"></td>
+                    <td x-text="p.display_name || '—'"></td>
+                    <td><span class="badge" :class="providerTypeBadge(p.provider_type)" x-text="p.provider_type"></span></td>
+                    <td><span class="badge" :class="providerRegionBadge(p.data_region)" x-text="p.data_region || 'unknown'"></span></td>
+                    <td style="font-size:0.85rem" x-text="p.hosting_entity || '—'"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Provider edit drawer -->
+        <div class="drawer-scrim" :class="providerDrawer.open && 'open'" @click="closeProviderDrawer()"></div>
+        <div class="drawer" :class="providerDrawer.open && 'open'">
+          <div class="drawer-header">
+            <h3><span x-text="t('providers.edit_title')"></span> <span class="mono" style="font-size:0.85rem;color:var(--text-3)" x-text="providerDrawer.key"></span></h3>
+            <button class="btn-icon" @click="closeProviderDrawer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="drawer-body">
+            <div x-show="providerDrawer.error" style="padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--err-weak);border-radius:var(--radius-sm);color:var(--err-text);font-size:0.8rem" x-text="providerDrawer.error"></div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('providers.field_display_name')"></label>
+              <input class="input" x-model="providerDrawer.display_name" maxlength="100">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('providers.field_type')"></label>
+              <select class="select" x-model="providerDrawer.provider_type">
+                <option value="cloud">Cloud</option>
+                <option value="local">Local</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('providers.field_region')"></label>
+              <select class="select" x-model="providerDrawer.data_region">
+                <option value="EU">EU</option>
+                <option value="US">US</option>
+                <option value="local">Local</option>
+                <option value="unknown">Unknown</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('providers.field_hosting')"></label>
+              <input class="input" x-model="providerDrawer.hosting_entity" maxlength="200">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('providers.field_location')"></label>
+              <input class="input" x-model="providerDrawer.data_processing_location" maxlength="200">
+            </div>
+            <div class="form-group">
+              <label class="form-label"><span x-text="t('providers.field_certs')"></span> <span style="color:var(--text-faint)">(comma-separated)</span></label>
+              <input class="input" x-model="providerDrawer.compliance_certs" maxlength="500" placeholder="SOC2, ISO27001, GDPR">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('providers.field_sla_url')"></label>
+              <input class="input" x-model="providerDrawer.sla_url" maxlength="500" placeholder="https://...">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('providers.field_exit_notes')"></label>
+              <textarea class="textarea" x-model="providerDrawer.exit_strategy_notes" rows="3" maxlength="2000"></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('approvals.reason_col')"></label>
+              <input class="input" x-model="providerDrawer.reason" maxlength="500" :placeholder="t('approvals.reason_prompt')">
+            </div>
+          </div>
+          <div class="drawer-footer">
+            <button class="btn btn-subtle" @click="closeProviderDrawer()" x-text="t('common.cancel')"></button>
+            <button class="btn btn-primary" @click="saveProvider()" :disabled="providerDrawer.loading" x-text="providerDrawer.loading ? t('common.loading') : t('rate_limits.save')"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           MCP Server Registry
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'mcp-servers' && !viewAsUser" x-cloak>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title" x-text="t('mcp.servers_title')"></div>
+            <div class="flex gap-2">
+              <button class="btn btn-primary btn-sm" @click="openMcpServerDrawer(null)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span x-text="t('mcp.register')"></span>
+              </button>
+              <button class="btn btn-subtle btn-sm" @click="loadMcpServers()" :title="t('common.refresh')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+          </div>
+          <div x-show="mcpServers.loading" class="skeleton" style="height:200px"></div>
+          <div x-show="!mcpServers.loading && mcpServers.list.length === 0" class="empty-state">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+            <h3 x-text="t('mcp.no_servers')"></h3>
+            <p x-text="t('mcp.no_servers_hint')"></p>
+          </div>
+          <div x-show="!mcpServers.loading && mcpServers.list.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('mcp.col_name')"></th>
+                <th x-text="t('mcp.col_url')"></th>
+                <th x-text="t('mcp.col_trust')"></th>
+                <th x-text="t('mcp.col_tools')"></th>
+                <th x-text="t('mcp.col_health')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="s in mcpServers.list" :key="s.id">
+                  <tr class="clickable" @click="openMcpServerDrawer(s)">
+                    <td style="font-weight:600" x-text="s.name"></td>
+                    <td class="mono truncate" style="font-size:0.8rem;max-width:260px" x-text="s.url"></td>
+                    <td><span class="badge" :class="mcpTrustBadge(s.trust_level)" x-text="s.trust_level"></span></td>
+                    <td class="mono" x-text="s.tools_count ?? '—'"></td>
+                    <td><span class="badge" :class="mcpHealthBadge(s.health_status)" x-text="s.health_status || 'unknown'"></span></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- MCP Server drawer -->
+        <div class="drawer-scrim" :class="mcpServerDrawer.open && 'open'" @click="closeMcpServerDrawer()"></div>
+        <div class="drawer" :class="mcpServerDrawer.open && 'open'">
+          <div class="drawer-header">
+            <h3 x-text="mcpServerDrawer.mode === 'edit' ? t('mcp.edit_server') : t('mcp.register')"></h3>
+            <button class="btn-icon" @click="closeMcpServerDrawer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="drawer-body">
+            <div x-show="mcpServerDrawer.error" style="padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--err-weak);border-radius:var(--radius-sm);color:var(--err-text);font-size:0.8rem" x-text="mcpServerDrawer.error"></div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.field_name')"></label>
+              <input class="input" x-model="mcpServerDrawer.name" maxlength="100" placeholder="code-sandbox">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.field_url')"></label>
+              <input class="input" x-model="mcpServerDrawer.url" maxlength="500" placeholder="https://mcp.internal.example.com">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.field_transport')"></label>
+              <select class="select" x-model="mcpServerDrawer.transport">
+                <option value="http">HTTP</option>
+                <option value="sse">SSE</option>
+                <option value="stdio">stdio</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.field_trust')"></label>
+              <select class="select" x-model="mcpServerDrawer.trust_level">
+                <option value="internal" x-text="t('mcp.trust_internal')"></option>
+                <option value="external" x-text="t('mcp.trust_external')"></option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.field_data_class')"></label>
+              <input class="input" x-model="mcpServerDrawer.data_classification" maxlength="200" placeholder="confidential">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.field_owner')"></label>
+              <input class="input" x-model="mcpServerDrawer.owner" maxlength="200" placeholder="platform-team">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('approvals.reason_col')"></label>
+              <input class="input" x-model="mcpServerDrawer.reason" maxlength="500" :placeholder="t('approvals.reason_prompt')">
+            </div>
+          </div>
+          <div class="drawer-footer">
+            <button x-show="mcpServerDrawer.mode === 'edit'" class="btn btn-danger btn-sm" @click="deleteMcpServer()" :disabled="mcpServerDrawer.loading" style="margin-right:auto" x-text="t('mcp.delete')"></button>
+            <button class="btn btn-subtle" @click="closeMcpServerDrawer()" x-text="t('common.cancel')"></button>
+            <button class="btn btn-primary" @click="saveMcpServer()" :disabled="mcpServerDrawer.loading" x-text="mcpServerDrawer.loading ? t('common.loading') : t('mcp.save')"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           MCP Tool Access Policy
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'mcp-policies' && !viewAsUser" x-cloak>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title" x-text="t('mcp.policies_title')"></div>
+            <div class="flex gap-2">
+              <button class="btn btn-primary btn-sm" @click="openMcpPolicyDrawer(null)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span x-text="t('mcp.add_policy')"></span>
+              </button>
+              <button class="btn btn-subtle btn-sm" @click="loadMcpPolicies()" :title="t('common.refresh')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+          </div>
+          <div x-show="mcpPolicies.loading" class="skeleton" style="height:200px"></div>
+          <div x-show="!mcpPolicies.loading && mcpPolicies.list.length === 0" class="empty-state">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <h3 x-text="t('mcp.no_policies')"></h3>
+            <p x-text="t('mcp.no_policies_hint')"></p>
+          </div>
+          <div x-show="!mcpPolicies.loading && mcpPolicies.list.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('mcp.col_server')"></th>
+                <th x-text="t('mcp.col_tool')"></th>
+                <th x-text="t('mcp.col_client')"></th>
+                <th x-text="t('mcp.col_action')"></th>
+                <th x-text="t('mcp.col_created')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="p in mcpPolicies.list" :key="p.id">
+                  <tr class="clickable" @click="openMcpPolicyDrawer(p)">
+                    <td style="font-weight:500" x-text="mcpServerName(p.server_id)"></td>
+                    <td class="mono" style="font-size:0.8rem" x-text="p.tool_name || '*'"></td>
+                    <td style="font-size:0.85rem" x-text="p.client_id || t('common.all')"></td>
+                    <td><span class="badge" :class="mcpActionBadge(p.action)" x-text="p.action"></span></td>
+                    <td class="mono" style="font-size:0.75rem;white-space:nowrap" x-text="fmtTimeFull(p.created_at)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- MCP Policy drawer -->
+        <div class="drawer-scrim" :class="mcpPolicyDrawer.open && 'open'" @click="closeMcpPolicyDrawer()"></div>
+        <div class="drawer" :class="mcpPolicyDrawer.open && 'open'">
+          <div class="drawer-header">
+            <h3 x-text="mcpPolicyDrawer.mode === 'edit' ? t('mcp.edit_policy') : t('mcp.add_policy')"></h3>
+            <button class="btn-icon" @click="closeMcpPolicyDrawer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="drawer-body">
+            <div x-show="mcpPolicyDrawer.error" style="padding:var(--sp-3);margin-bottom:var(--sp-3);background:var(--err-weak);border-radius:var(--radius-sm);color:var(--err-text);font-size:0.8rem" x-text="mcpPolicyDrawer.error"></div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.col_server')"></label>
+              <select class="select" x-model="mcpPolicyDrawer.server_id">
+                <option value="" x-text="t('common.all')"></option>
+                <template x-for="s in mcpServers.list" :key="s.id">
+                  <option :value="s.id" x-text="s.name"></option>
+                </template>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.field_tool_name')"></label>
+              <input class="input" x-model="mcpPolicyDrawer.tool_name" maxlength="200" placeholder="execute_code">
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.col_client')"></label>
+              <select class="select" x-model="mcpPolicyDrawer.client_id">
+                <option value="" x-text="t('common.all')"></option>
+                <template x-for="c in clients.list" :key="c.client_id">
+                  <option :value="c.client_id" x-text="c.name || c.client_id"></option>
+                </template>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('mcp.col_action')"></label>
+              <select class="select" x-model="mcpPolicyDrawer.action">
+                <option value="allow" x-text="t('mcp.action_allow')"></option>
+                <option value="block" x-text="t('mcp.action_block')"></option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" x-text="t('approvals.reason_col')"></label>
+              <input class="input" x-model="mcpPolicyDrawer.reason" maxlength="500" :placeholder="t('approvals.reason_prompt')">
+            </div>
+          </div>
+          <div class="drawer-footer">
+            <button x-show="mcpPolicyDrawer.mode === 'edit'" class="btn btn-danger btn-sm" @click="deleteMcpPolicy()" :disabled="mcpPolicyDrawer.loading" style="margin-right:auto" x-text="t('mcp.delete')"></button>
+            <button class="btn btn-subtle" @click="closeMcpPolicyDrawer()" x-text="t('common.cancel')"></button>
+            <button class="btn btn-primary" @click="saveMcpPolicy()" :disabled="mcpPolicyDrawer.loading" x-text="mcpPolicyDrawer.loading ? t('common.loading') : t('mcp.save')"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           MCP Dashboard
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'mcp-dashboard' && !viewAsUser" x-cloak>
+        <div class="flex items-center justify-between mb-6">
+          <div class="seg">
+            <button class="seg-item" :class="mcpDashDays === 7 && 'active'" @click="loadMcpDashboard(7)">7d</button>
+            <button class="seg-item" :class="mcpDashDays === 30 && 'active'" @click="loadMcpDashboard(30)">30d</button>
+            <button class="seg-item" :class="mcpDashDays === 90 && 'active'" @click="loadMcpDashboard(90)">90d</button>
+          </div>
+          <button class="btn btn-subtle btn-sm" @click="loadMcpDashboard()" :title="t('common.refresh')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+        </div>
+
+        <div x-show="mcpDash.loading" class="skeleton" style="height:120px;margin-bottom:var(--sp-5)"></div>
+
+        <template x-if="mcpDash.summary">
+          <div>
+            <!-- KPI cards -->
+            <div class="grid grid-4 gap-4 mb-6">
+              <div class="kpi-card">
+                <div class="kpi-label" x-text="t('mcp.total_calls')"></div>
+                <div class="kpi-value" x-text="(mcpDash.summary.total_calls ?? 0).toLocaleString()"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label" x-text="t('mcp.blocked')"></div>
+                <div class="kpi-value" style="color:var(--err-text)" x-text="(mcpDash.summary.blocked ?? 0).toLocaleString()"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label" x-text="t('mcp.dlp_hits')"></div>
+                <div class="kpi-value" style="color:var(--warn-text)" x-text="(mcpDash.summary.dlp_hits ?? 0).toLocaleString()"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label" x-text="t('mcp.avg_latency')"></div>
+                <div class="kpi-value" x-text="(mcpDash.summary.avg_latency_ms ?? 0) + ' ms'"></div>
+              </div>
+            </div>
+
+            <!-- Usage by server + top blocked -->
+            <div class="grid grid-23 gap-5">
+              <div class="card">
+                <div class="card-head"><div class="card-title" x-text="t('mcp.usage_by_server')"></div></div>
+                <div x-show="mcpDash.by_server.length === 0" class="empty-state" style="padding:var(--sp-5)">
+                  <p x-text="t('common.no_data')"></p>
+                </div>
+                <div x-show="mcpDash.by_server.length > 0" class="tbl-wrap">
+                  <table class="tbl">
+                    <thead><tr>
+                      <th x-text="t('mcp.col_server')"></th>
+                      <th x-text="t('mcp.col_calls')"></th>
+                    </tr></thead>
+                    <tbody>
+                      <template x-for="row in mcpDash.by_server" :key="row.server_name">
+                        <tr>
+                          <td style="font-weight:500" x-text="row.server_name"></td>
+                          <td class="mono" x-text="(row.call_count ?? 0).toLocaleString()"></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><div class="card-title" x-text="t('mcp.top_blocked')"></div></div>
+                <div x-show="mcpDash.top_blocked.length === 0" class="empty-state" style="padding:var(--sp-5)">
+                  <p x-text="t('common.no_data')"></p>
+                </div>
+                <div x-show="mcpDash.top_blocked.length > 0" style="padding:var(--sp-2)">
+                  <template x-for="(item, idx) in mcpDash.top_blocked" :key="idx">
+                    <div style="display:flex;justify-content:space-between;padding:var(--sp-2) var(--sp-3);font-size:0.85rem" :style="idx > 0 && 'border-top:1px solid var(--border)'">
+                      <span><span class="mono" style="color:var(--text-3);margin-right:var(--sp-2)" x-text="(idx+1) + '.'"></span> <span x-text="item.tool"></span></span>
+                      <span class="badge badge-err" x-text="item.count + 'x'"></span>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           Audit Log
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'audit-log' && !viewAsUser" x-cloak>
+        <div class="filter-bar mb-6">
+          <select class="select" style="width:auto;min-width:180px" x-model="audit.entityTypeFilter" @change="loadAuditLog()">
+            <option value="" x-text="t('audit.all_types')"></option>
+            <option value="dlp_rule">DLP Rule</option>
+            <option value="dlp_policy_override">DLP Policy</option>
+            <option value="rate_limit_tier">Rate Limit Tier</option>
+          </select>
+          <div style="margin-left:auto" class="flex items-center gap-2">
+            <span class="badge badge-neutral" x-text="audit.total + ' ' + t('audit.total_changes')"></span>
+            <button class="btn btn-subtle btn-sm" @click="loadAuditLog()" :title="t('common.refresh')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div x-show="audit.loading && audit.data.length === 0" class="skeleton" style="height:300px"></div>
+          <div x-show="!audit.loading && audit.data.length === 0" class="empty-state">
+            <p x-text="t('audit.no_changes')"></p>
+          </div>
+          <div x-show="audit.data.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('audit.col_time')"></th>
+                <th x-text="t('audit.col_user')"></th>
+                <th x-text="t('audit.col_action')"></th>
+                <th x-text="t('audit.col_entity')"></th>
+                <th x-text="t('audit.col_changes')"></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="entry in audit.data" :key="entry.id">
+                  <tr>
+                    <td class="mono" style="font-size:0.75rem;white-space:nowrap" x-text="fmtTimeFull(entry.created_at)"></td>
+                    <td style="font-size:0.8rem" x-text="entry.admin_user_id"></td>
+                    <td><span class="badge" :class="auditActionBadge(entry.action)" x-text="entry.action"></span></td>
+                    <td>
+                      <span class="badge badge-neutral" x-text="auditEntityLabel(entry.entity_type)"></span>
+                      <div class="mono" style="font-size:0.65rem;color:var(--text-faint)" x-text="entry.entity_id.substring(0,8) + '...'"></div>
+                    </td>
+                    <td class="audit-changes" x-text="fmtChanges(entry.changes)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <div x-show="audit.hasMore" style="padding:var(--sp-4);text-align:center">
+            <button class="btn btn-subtle btn-sm" @click="loadAuditLog(true)" :disabled="audit.loading" x-text="audit.loading ? t('common.loading') : t('audit.load_more')"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           Approvals
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'approvals' && !viewAsUser" x-cloak>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title" x-text="t('approvals.title')"></div>
+            <span class="badge badge-warn" x-show="approvals.pendingCount > 0" x-text="approvals.pendingCount + ' pending'"></span>
+          </div>
+          <div x-show="approvals.loading" class="skeleton" style="height:200px"></div>
+          <div x-show="!approvals.loading && approvals.list.length === 0" class="empty-state"><p x-text="t('approvals.no_requests')"></p></div>
+          <div x-show="!approvals.loading && approvals.list.length > 0" class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th x-text="t('approvals.col_time')"></th>
+                <th x-text="t('approvals.col_requester')"></th>
+                <th x-text="t('approvals.col_type')"></th>
+                <th x-text="t('approvals.col_changes')"></th>
+                <th x-text="t('approvals.col_status')"></th>
+                <th></th>
+              </tr></thead>
+              <tbody>
+                <template x-for="req in approvals.list" :key="req.id">
+                  <tr>
+                    <td class="mono" style="font-size:0.75rem;white-space:nowrap" x-text="fmtTimeFull(req.created_at)"></td>
+                    <td style="font-size:0.8rem" x-text="req.requested_by"></td>
+                    <td>
+                      <span class="badge badge-neutral" x-text="auditEntityLabel(req.entity_type)"></span>
+                      <span class="badge badge-neutral" x-text="req.action" style="margin-left:2px"></span>
+                    </td>
+                    <td style="font-size:0.78rem;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="fmtChanges(req.proposed_changes)"></td>
+                    <td><span class="badge" :class="approvalStatusBadge(req.status)" x-text="req.status"></span></td>
+                    <td class="flex gap-2" x-show="req.status === 'pending'">
+                      <button class="btn btn-primary btn-sm" @click="approveRequest(req.id)" x-text="t('approvals.approve')"></button>
+                      <button class="btn btn-ghost btn-sm" style="color:var(--err)" @click="rejectRequest(req.id)" x-text="t('approvals.reject')"></button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════════════
+           Help / Guide
+           ═══════════════════════════════════════════════════════════════ -->
+      <section x-show="tab === 'help'" x-cloak>
+        <!-- Overview (card grid) -->
+        <div x-show="!helpDetail">
+          <div class="card mb-4">
+            <div class="card-head">
+              <div class="card-title" x-text="t('help.title')"></div>
+            </div>
+            <div style="padding:var(--sp-4)">
+              <p style="font-size:0.9rem;color:var(--text-3)" x-text="t('help.intro')"></p>
+            </div>
+          </div>
+
+          <div style="font-size:0.75rem;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:var(--sp-2)" x-text="viewAsUser ? t('help.section_user') : t('help.section_workspace')"></div>
+          <div class="grid grid-2" style="gap:var(--sp-3);margin-bottom:var(--sp-4)">
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('playground')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.playground')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.playground_desc')"></p>
+              </div>
+            </div>
+            <template x-if="!viewAsUser">
+              <div class="card" style="cursor:pointer" @click="showHelpDetail('dashboard')">
+                <div style="padding:var(--sp-3)">
+                  <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.dashboard')"></div>
+                  <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.dashboard_desc')"></p>
+                </div>
+              </div>
+            </template>
+            <template x-if="!viewAsUser">
+              <div class="card" style="cursor:pointer" @click="showHelpDetail('logs')">
+                <div style="padding:var(--sp-3)">
+                  <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.logs')"></div>
+                  <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.logs_desc')"></p>
+                </div>
+              </div>
+            </template>
+            <template x-if="!viewAsUser">
+              <div class="card" style="cursor:pointer" @click="showHelpDetail('clients')">
+                <div style="padding:var(--sp-3)">
+                  <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.clients')"></div>
+                  <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.clients_desc')"></p>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <template x-if="!viewAsUser">
+          <div>
+          <div style="font-size:0.75rem;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:var(--sp-2)" x-text="t('help.section_config')"></div>
+          <div class="grid grid-2" style="gap:var(--sp-3);margin-bottom:var(--sp-4)">
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('providers')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.providers')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.providers_desc')"></p>
+              </div>
+            </div>
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('dlp-config')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.dlp_config')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.dlp_desc')"></p>
+              </div>
+            </div>
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('rate-limits')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.rate_limits')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.rate_limits_desc')"></p>
+              </div>
+            </div>
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('security-config')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.security_config')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.security_desc')"></p>
+              </div>
+            </div>
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('compliance')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.compliance')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.compliance_desc')"></p>
+              </div>
+            </div>
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('audit-log')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.audit_log')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.audit_desc')"></p>
+              </div>
+            </div>
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('approvals')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.approvals')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.approvals_desc')"></p>
+              </div>
+            </div>
+          </div>
+
+          <div style="font-size:0.75rem;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:var(--sp-2)" x-text="t('help.section_system')"></div>
+          <div class="grid grid-2" style="gap:var(--sp-3);margin-bottom:var(--sp-4)">
+            <div class="card" style="cursor:pointer" @click="showHelpDetail('status')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.status')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.status_desc')"></p>
+              </div>
+            </div>
+            <div class="card" style="cursor:pointer" @click="switchTab('docs')">
+              <div style="padding:var(--sp-3)">
+                <div style="font-weight:600;margin-bottom:var(--sp-1)" x-text="t('nav.api_docs')"></div>
+                <p style="font-size:0.8rem;color:var(--text-3)" x-text="t('help.docs_desc')"></p>
+              </div>
+            </div>
+          </div>
+          </div>
+          </template>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title" x-text="t('help.key_concepts_title')"></div>
+            </div>
+            <div style="padding:var(--sp-4)">
+              <div class="tbl-wrap">
+                <table class="tbl">
+                  <thead><tr>
+                    <th x-text="t('help.concept')"></th>
+                    <th x-text="t('help.description')"></th>
+                  </tr></thead>
+                  <tbody>
+                    <tr><td style="font-weight:550">DLP</td><td style="font-size:0.8rem" x-text="t('help.concept_dlp')"></td></tr>
+                    <tr><td style="font-weight:550">RBAC</td><td style="font-size:0.8rem" x-text="t('help.concept_rbac')"></td></tr>
+                    <tr><td style="font-weight:550">DSAR</td><td style="font-size:0.8rem" x-text="t('help.concept_dsar')"></td></tr>
+                    <tr><td style="font-weight:550">ROPA</td><td style="font-size:0.8rem" x-text="t('help.concept_ropa')"></td></tr>
+                    <tr><td style="font-weight:550">DPIA</td><td style="font-size:0.8rem" x-text="t('help.concept_dpia')"></td></tr>
+                    <tr><td style="font-weight:550">DPA</td><td style="font-size:0.8rem" x-text="t('help.concept_dpa')"></td></tr>
+                    <tr><td style="font-weight:550" x-text="t('help.concept_hash_chain_name')"></td><td style="font-size:0.8rem" x-text="t('help.concept_hash_chain')"></td></tr>
+                    <tr><td style="font-weight:550" x-text="t('help.concept_transparency_name')"></td><td style="font-size:0.8rem" x-text="t('help.concept_transparency')"></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card mt-4">
+            <div style="padding:var(--sp-4);font-size:0.8rem;color:var(--text-3)">
+              <strong x-text="t('help.api_endpoint')"></strong>: <code>POST /v1/chat/completions</code> (OpenAI-compatible)<br>
+              <strong x-text="t('help.privacy_notice')"></strong>: <code>GET /privacy-notice</code> (public, no auth)<br>
+              <strong x-text="t('help.health')"></strong>: <code>GET /health</code> (public, no auth)<br>
+              <strong x-text="t('help.version')"></strong>: <span class="mono" x-text="gatewayInfo.version || '—'"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Detail view -->
+        <div x-show="helpDetail">
+          <button class="btn btn-ghost btn-sm mb-4" @click="helpBack()" style="gap:var(--sp-1)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+            <span x-text="t('help.back')"></span>
+          </button>
+
+          <template x-if="helpDetail === 'dashboard'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.dashboard')"></h3>
+              <div class="help-content" x-html="t('help.detail_dashboard')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'logs'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.logs')"></h3>
+              <div class="help-content" x-html="t('help.detail_logs')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'clients'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.clients')"></h3>
+              <div class="help-content" x-html="t('help.detail_clients')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'playground'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.playground')"></h3>
+              <div class="help-content" x-html="t('help.detail_playground')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'providers'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.providers')"></h3>
+              <div class="help-content" x-html="t('help.detail_providers')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'dlp-config'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.dlp_config')"></h3>
+              <div class="help-content" x-html="t('help.detail_dlp')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'rate-limits'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.rate_limits')"></h3>
+              <div class="help-content" x-html="t('help.detail_rate_limits')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'security-config'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.security_config')"></h3>
+              <div class="help-content" x-html="t('help.detail_security')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'compliance'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.compliance')"></h3>
+              <div class="help-content" x-html="t('help.detail_compliance')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'audit-log'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.audit_log')"></h3>
+              <div class="help-content" x-html="t('help.detail_audit')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'approvals'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.approvals')"></h3>
+              <div class="help-content" x-html="t('help.detail_approvals')"></div>
+            </div></div>
+          </template>
+
+          <template x-if="helpDetail === 'status'">
+            <div class="card"><div style="padding:var(--sp-4)">
+              <h3 style="margin-bottom:var(--sp-3)" x-text="t('nav.status')"></h3>
+              <div class="help-content" x-html="t('help.detail_status')"></div>
+            </div></div>
+          </template>
+
+          <div class="mt-4">
+            <button class="btn btn-primary btn-sm" @click="switchTab(helpDetail)" x-text="t('help.go_to_section')"></button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toast-container"></div>
+
+</body>
+</html>

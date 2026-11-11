@@ -1,0 +1,73 @@
+{
+  "realm": "gateway-e2e",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {
+        "name": "gateway_admin",
+        "description": "e2e: admin role carried in realm_access.roles"
+      }
+    ]
+  },
+  "users": [
+    {
+      "username": "e2e-admin",
+      "email": "e2e-admin@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "e2e-admin-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "gateway_admin"
+      ],
+      "firstName": "E2E",
+      "lastName": "e2e-admin",
+      "requiredActions": []
+    },
+    {
+      "username": "e2e-user",
+      "email": "e2e-user@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "e2e-user-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [],
+      "firstName": "E2E",
+      "lastName": "e2e-user",
+      "requiredActions": []
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "gateway-e2e",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "gateway-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "gateway-e2e",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ]
+}

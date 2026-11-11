@@ -1,0 +1,122 @@
+# Gateway release — MANUAL ONLY (workflow_dispatch).
+#
+# Produces: a KEYLESS-signed container image on GHCR + CycloneDX SBOM attached
+# to a GitHub Release. Signing mirrors the agentspm decision (2026-11-11):
+# the workflow's GitHub OIDC identity is the signer (Fulcio cert, Rekor log),
+# there is no key to provision or leak, and verification pins the workflow:
+#
+#   cosign verify ghcr.io/vojtahampl/ai-governance-gateway:vX.Y.Z \
+#     --certificate-identity-regexp \
+#       '^https://github.com/vojtahampl/ai-governance-gateway/\.github/workflows/release\.yml@' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+#
+# One version everywhere (INV-02): the tag must equal pyproject.toml, the
+# image is built with APP_VERSION=<tag>, so /health (outside production) and
+# `docker inspect` agree with the release page. A release without a bump
+# fails here, on purpose.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v2.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write # create the GitHub Release
+  packages: write # push to GHCR
+  id-token: write # keyless signing: the OIDC token IS the signing identity
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release # branch-restricted; the manual gate
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: refuse to release from a non-default branch
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "releases are cut from main only (got ${GITHUB_REF_NAME})" >&2
+            exit 1
+          fi
+
+      - name: guard — tag must equal pyproject version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          python3 - <<'EOF'
+          import os, pathlib, sys, tomllib
+          tag = os.environ["TAG"].removeprefix("v")
+          version = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"]
+          if tag != version:
+              sys.exit(
+                  f"tag v{tag} does not match pyproject version {version} — "
+                  "bump pyproject.toml first; one version, everywhere (INV-02)"
+              )
+          print(f"tag v{tag} == pyproject {version}: OK")
+          EOF
+
+      - name: build image (APP_VERSION = tag)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          docker build --build-arg APP_VERSION="${TAG}" \
+            -t "ghcr.io/${GITHUB_REPOSITORY}:${TAG}" .
+
+      - name: trivy — the release gate must be able to fail
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: ghcr.io/${{ github.repository }}:${{ inputs.tag }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: SBOM (CycloneDX, from the built image)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository }}:${{ inputs.tag }}
+          format: cyclonedx-json
+          output-file: gateway-${{ inputs.tag }}-sbom.cdx.json
+          upload-artifact: false
+
+      - name: push to GHCR
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker push "ghcr.io/${GITHUB_REPOSITORY}:${TAG}"
+
+      - name: install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: sign the pushed image (keyless, by digest)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "ghcr.io/${GITHUB_REPOSITORY}:${TAG}")
+          echo "signing ${DIGEST}"
+          cosign sign --yes "${DIGEST}"
+
+      - name: verify what we just signed (the gate must be able to fail)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "ghcr.io/${GITHUB_REPOSITORY}:${TAG}")
+          cosign verify "${DIGEST}" \
+            --certificate-identity-regexp \
+              "^https://github.com/${GITHUB_REPOSITORY}/\\.github/workflows/release\\.yml@" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+      - name: create GitHub Release (SBOM attached)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release create "${TAG}" "gateway-${TAG}-sbom.cdx.json" \
+            --target "${GITHUB_SHA}" \
+            --title "ai-governance-gateway ${TAG}" \
+            --notes "Container image: \`ghcr.io/${GITHUB_REPOSITORY}:${TAG}\` (keyless cosign signature — verification command in README/docs/UPGRADE.md). CycloneDX SBOM attached. Upgrade procedure: docs/UPGRADE.md."

@@ -1,0 +1,10 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir fastapi uvicorn
+
+COPY . .
+
+# Default: HR server. Override with command in docker-compose.
+CMD ["uvicorn", "hr_server:app", "--host", "0.0.0.0", "--port", "9001"]

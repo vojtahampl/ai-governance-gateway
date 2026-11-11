@@ -1,0 +1,342 @@
+# agentspm posture gateway contract — OWNED BY agentspm (ADR-0002).
+# Semantic versioning; every change is recorded in contracts/CHANGELOG.md.
+# The gateway repo vendors a pinned copy (sha256-verified); the only
+# counterparty inside this repo is the FastAPI mock (src/agentspm/mockgw).
+# Conformance of the mock is proven by tests/contract/ — this is NOT proof
+# of interoperability with a live gateway (ASSUM-05).
+openapi: 3.1.0
+info:
+  title: agentspm posture gateway contract
+  version: 0.1.0
+  description: >-
+    Read-only posture feeds exposed by the LLM governance gateway and consumed
+    by the agentspm collectors. Three endpoints: asset inventory (paginated,
+    ETag-cached), OCSF-style posture events (hash-chained JSONL; record_hash
+    and prev_hash are non-null by contract), and the signed approved-agents
+    list (compact JWS, ES256). The approved-agents list is a
+    necessary-not-sufficient signal: presence on the list never implies that
+    an agent is compliant, only that the gateway attested the listed state.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: https://gateway.example.com
+    description: Synthetic placeholder host (NFR-D1) — deployment-specific.
+security:
+  - oidcClientCredentials: [posture-reader]
+paths:
+  /posture/inventory:
+    get:
+      operationId: getPostureInventory
+      summary: Asset inventory snapshot (cursor-paginated, ETag-cached)
+      description: >-
+        Returns asset documents conforming to the authoritative agentspm asset
+        schema (schema/v0.1/agentspm.schema.json). The ETag is a strong
+        validator over the returned page; a matching If-None-Match yields 304.
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque pagination cursor from a previous response.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of items per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+        - name: If-None-Match
+          in: header
+          required: false
+          description: Conditional request using a previously returned ETag.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One inventory page.
+          headers:
+            ETag:
+              description: Strong validator for this page.
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryPage"
+        "304":
+          description: Not modified (If-None-Match matched the current ETag).
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+        "400":
+          description: Undecodable pagination cursor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /posture/events:
+    get:
+      operationId: getPostureEvents
+      summary: OCSF-style posture events (hash-chained JSONL)
+      description: >-
+        Newline-delimited JSON events. Every event carries non-null
+        record_hash and prev_hash (see PostureEvent); the chain starts from a
+        documented genesis constant, never from null. Clients MUST reject a
+        batch with a null/missing hash or a non-recomputing chain, and MUST
+        detect tail truncation against the last accepted record hash.
+      parameters:
+        - name: since
+          in: query
+          required: true
+          description: Return events strictly after this RFC 3339 instant.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Event stream (one PostureEvent JSON object per line).
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+                description: >-
+                  JSONL; each line validates against
+                  #/components/schemas/PostureEvent.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /posture/agents:
+    get:
+      operationId: getApprovedAgents
+      summary: Signed approved-agents list (compact JWS, ES256)
+      description: >-
+        Returns a compact JWS whose JOSE header carries alg=ES256 and a kid
+        resolvable in the out-of-band distributed gateway signing JWKS. The
+        payload validates against ApprovedAgentsPayload: exp - iat is at most
+        26 hours and iat is monotonic per signing key — verifiers MUST reject
+        a list whose iat regresses below the last accepted one (RR-05).
+        Verifier failure policy is fail-closed by default; a fail-open
+        decision is an explicit configuration and MUST produce an audit event
+        in a hash chain.
+      parameters:
+        - name: status
+          in: query
+          required: true
+          description: Only the approved view is exposed in v0.1.
+          schema:
+            type: string
+            enum: [approved]
+      responses:
+        "200":
+          description: Compact JWS (header.payload.signature, base64url).
+          content:
+            application/jose:
+              schema:
+                type: string
+                pattern: "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+                description: >-
+                  Signed payload validates against
+                  #/components/schemas/ApprovedAgentsPayload.
+        "400":
+          description: Unsupported status value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+components:
+  securitySchemes:
+    oidcClientCredentials:
+      type: oauth2
+      description: >-
+        OIDC client-credentials flow; the access token must carry the
+        posture-reader scope (or an equivalent app role). Synthetic
+        placeholder endpoints (NFR-D1) — deployment-specific.
+      flows:
+        clientCredentials:
+          tokenUrl: https://login.example.com/oauth2/token
+          scopes:
+            posture-reader: Read-only access to the posture feeds.
+  responses:
+    Unauthorized:
+      description: Missing, malformed, or unverifiable access token.
+      headers:
+        WWW-Authenticate:
+          required: true
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Authenticated, but the posture-reader scope/role is missing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        detail:
+          type: string
+      additionalProperties: false
+    AssetDocument:
+      type: object
+      description: >-
+        One asset document. The authoritative contract is
+        schema/v0.1/agentspm.schema.json (8 node kinds, mandatory provenance,
+        x-<org> extensions only); this envelope repeats just the invariant
+        spine so that contract tooling can anchor on it.
+      required: [id, kind, schema_version, source]
+      properties:
+        id:
+          type: string
+          pattern: "^agentspm:(agent|model|tool|skill|datastore|identity|consumer|enforcement):[a-z0-9][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._@-]*$"
+        kind:
+          type: string
+          enum:
+            - Agent
+            - Model
+            - Tool
+            - Skill
+            - DataStore
+            - Identity
+            - Consumer
+            - EnforcementPoint
+        schema_version:
+          type: string
+          const: "0.1"
+        source:
+          type: object
+          required: [collector, collected_at, raw_ref]
+          properties:
+            collector:
+              type: string
+              minLength: 1
+            collected_at:
+              type: string
+              format: date-time
+            raw_ref:
+              type: string
+              minLength: 1
+              description: Pointer into the source, never a payload.
+            trust_class:
+              type: string
+              enum: [attested, declared]
+              default: declared
+          additionalProperties: false
+      additionalProperties: true
+    InventoryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssetDocument"
+        next_cursor:
+          type: [string, "null"]
+          description: Cursor for the next page; null on the last page.
+      additionalProperties: false
+    PostureEvent:
+      type: object
+      description: >-
+        OCSF-style posture event. record_hash = SHA-256(prev_hash ||
+        canonical JSON of the event without the two hash fields); prev_hash
+        of the first event in a stream is the documented genesis constant.
+        Both hashes are REQUIRED and non-null; a new Agent node is NEVER
+        created from events on the consumer side (EGRESS-001 feeds on
+        unknown agent ids instead).
+      required:
+        - time
+        - class_uid
+        - category_uid
+        - activity_name
+        - record_hash
+        - prev_hash
+      properties:
+        time:
+          type: string
+          format: date-time
+        class_uid:
+          type: integer
+        category_uid:
+          type: integer
+        activity_name:
+          type: string
+          enum: [model_invocation, tool_invocation, route]
+        agent_id:
+          type: [string, "null"]
+          description: URN of the acting agent as seen by the gateway.
+        model_id:
+          type: [string, "null"]
+        tool_id:
+          type: [string, "null"]
+        enforcement_id:
+          type: [string, "null"]
+          description: URN of the enforcement point that observed the event.
+        decision:
+          type: string
+          enum: [allow, deny]
+        record_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        prev_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+      additionalProperties: false
+    ApprovedAgentsPayload:
+      type: object
+      description: >-
+        JWS payload of the approved-agents list. JOSE header: alg=ES256 (no
+        algorithm agility) and kid (key custody is out of band). exp - iat
+        MUST NOT exceed 26 hours; iat MUST be monotonic per signing key.
+        Necessary-not-sufficient: listing attests gateway-observed state
+        only.
+      required:
+        - iat
+        - exp
+        - scan_id
+        - policy_pack_version
+        - graph_snapshot_hash
+        - agents
+      properties:
+        iat:
+          type: integer
+        exp:
+          type: integer
+        scan_id:
+          type: string
+          minLength: 1
+        policy_pack_version:
+          type: string
+          minLength: 1
+        graph_snapshot_hash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        agents:
+          type: array
+          items:
+            type: string
+            pattern: "^agentspm:agent:[a-z0-9][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._@-]*$"
+      additionalProperties: false

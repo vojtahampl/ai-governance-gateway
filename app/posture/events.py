@@ -1,0 +1,160 @@
+"""Projekce auditnich zaznamu do posture udalosti (OCSF-style) s vlastnim retezcem.
+
+**Dva retezce, ne jeden.** Auditni zaznam uz ma `record_hash`/`prev_hash`, ale ty
+jsou pocitane nad kanonikalem AUDITU. Kontrakt agentspm vyzaduje hash nad
+kanonikalem POSTURE UDALOSTI (`sha256(prev_hash || canonical_json(body))`).
+Posilat auditni hash by znamenalo, ze si ho spotrebitel prepocita jinak a celou
+davku odmitne — a mel by pravdu, protoze nerozpozna "jiny zpusob hashovani" od
+"prepsana historie".
+
+Retezec se proto pocita **pri cteni** z dokumentovane genesis konstanty pres
+celou serazenou historii. Je to O(n) na pozadavek; pri dnesnim objemu (desitky
+zaznamu) je to levnejsi nez dalsi sloupec v DB, ktery by se musel dopocitavat
+migraci a drzet synchronni se zapisem. **Strop je explicitni** (`MAX_EVENTS`):
+az bude objem vetsi, patri hash do zapisove cesty — ne vetsi strop.
+
+`agent_id` se bere z toho, co volajici DEKLAROVAL hlavickou `X-Agent-Id`
+(tabulka `agent_declarations`, vazba pres `request_id`). ADR-0004: nikdy se
+neodvozuje z `client_id` ani z `use_case`. Kdyz deklarace neni, je `null` jedina
+pravdiva hodnota a kontrakt ji vyslovne povoluje — spotrebitel ji cte jako
+neverejne routovani (EGRESS-001).
+"""
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.audit.models import AuditRecord
+from app.posture.canonical import EVENT_CHAIN_GENESIS, compute_record_hash
+from app.posture.inventory import enforcement_urn, model_urn, tool_urn
+
+logger = logging.getLogger(__name__)
+
+#: OCSF trida/kategorie, shodne s tim, co cte referencni spotrebitel.
+CLASS_UID = 6003
+CATEGORY_UID = 6
+
+#: Strop jednoho ctenim prepocitaneho retezce. Vyssi objem patri do zapisove cesty.
+MAX_EVENTS = 20000
+
+#: Stavy, ktere znamenaji odmitnuti. Zamerne vycet, ne "vse krome success":
+#: chyba provideru neni rozhodnuti gateway.
+_DENY_STATUSES = frozenset({
+    "auth_failure", "forbidden", "rate_limited", "invalid_request",
+    "security_block", "dlp_block", "dlp_block_stream", "containment_block",
+    "output_blocked", "mcp_denied", "mcp_unreachable",
+})
+
+
+def _activity(record: AuditRecord) -> str:
+    if getattr(record, "mcp_tool_name", None):
+        return "tool_invocation"
+    if record.model_requested:
+        return "model_invocation"
+    return "route"
+
+
+def _decision(record: AuditRecord) -> str:
+    if record.status in _DENY_STATUSES:
+        return "deny"
+    if record.http_status and record.http_status >= 400:
+        return "deny"
+    return "allow"
+
+
+def project_event(
+    record: AuditRecord, *, namespace: str, agent_id: str | None = None
+) -> dict[str, Any]:
+    """Jeden auditni zaznam -> telo posture udalosti (bez hashu).
+
+    Poradi klicu nehraje roli (kanonikal tridí), ale sada klicu ano: kontrakt ma
+    `additionalProperties: false`, takze nic navic se posilat nesmi.
+    """
+    activity = _activity(record)
+    model_id = (
+        model_urn(namespace, record.model_requested)
+        if activity == "model_invocation" and record.model_requested
+        else None
+    )
+    tool_id = (
+        tool_urn(namespace, str(record.mcp_server_id))
+        if activity == "tool_invocation" and getattr(record, "mcp_server_id", None)
+        else None
+    )
+    timestamp = record.timestamp
+    if timestamp.tzinfo is None:  # pragma: no cover — DB vraci aware hodnoty
+        timestamp = timestamp.replace(tzinfo=timezone.utc)
+    return {
+        "time": timestamp.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "class_uid": CLASS_UID,
+        "category_uid": CATEGORY_UID,
+        "activity_name": activity,
+        # ADR-0004: jen to, co volajici deklaroval. Nikdy odvozene z client_id
+        # ani z use_case.
+        "agent_id": agent_id,
+        "model_id": model_id,
+        "tool_id": tool_id,
+        "enforcement_id": enforcement_urn(namespace),
+        "decision": _decision(record),
+    }
+
+
+async def build_event_stream(
+    db: AsyncSession, *, namespace: str, since: datetime | None
+) -> list[dict[str, Any]]:
+    """Zretezene udalosti pozdejsi nez `since`.
+
+    Retezec se pocita od genesis pres VSECHNY zaznamy, aby `prev_hash` prvni
+    vracene udalosti navazoval na hash posledni udalosti PRED riznutim — presne
+    to spotrebitel kontroluje jako ochranu proti odriznutemu konci.
+    """
+    records = (await db.execute(
+        select(AuditRecord)
+        .order_by(AuditRecord.timestamp.asc(), AuditRecord.id.asc())
+        .limit(MAX_EVENTS)
+    )).scalars().all()
+
+    declarations = await _declared_agents(db)
+
+    cutoff = since.astimezone(timezone.utc) if since and since.tzinfo else since
+    out: list[dict[str, Any]] = []
+    prev = EVENT_CHAIN_GENESIS
+    for record in records:
+        event = project_event(
+            record,
+            namespace=namespace,
+            agent_id=declarations.get(str(record.request_id)),
+        )
+        event["prev_hash"] = prev
+        event["record_hash"] = compute_record_hash(prev, event)
+        prev = event["record_hash"]
+        if cutoff is not None:
+            stamp = datetime.strptime(event["time"], "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=timezone.utc
+            )
+            if stamp <= cutoff:
+                continue
+        out.append(event)
+    return out
+
+
+async def _declared_agents(db: AsyncSession) -> dict[str, str]:
+    """`request_id` -> deklarovane URN agenta.
+
+    Jednim dotazem, ne per zaznam: retezec se pocita pres celou historii, takze
+    dotaz na kazdy zaznam by z toho udelal N+1 na verejne ctene ceste.
+    Nedosazitelna tabulka neni duvod vydat vymyslenou hodnotu — vrati se prazdno
+    a udalosti budou mit `agent_id: null`, coz je pravdive "nevime".
+    """
+    from sqlalchemy import text
+
+    try:
+        rows = (await db.execute(
+            text("select request_id, agent_urn from agent_declarations")
+        )).all()
+    except Exception:  # pragma: no cover — tabulka muze chybet pred migraci
+        logger.warning("agent_declarations nelze cist — agent_id bude null", exc_info=True)
+        return {}
+    return {str(row[0]): str(row[1]) for row in rows}

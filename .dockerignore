@@ -1,0 +1,46 @@
+# Secrets — never send to Docker build daemon
+.env
+.env.*
+*.env
+
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+htmlcov
+.coverage
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+
+# Tests (not needed in production image)
+tests/
+
+# Documentation and design
+docs/
+design/
+workspace/
+agents/
+*.md
+!alembic.ini
+
+# Docker
+docker-compose.yml
+docker-compose.yml.bak*
+Dockerfile
+
+# Misc
+k8s/
+# Běží mimo image (viz DECISION-004). Cron ho na hostu posílá rourou do
+# kontejneru: /usr/local/bin/gateway-audit-purge.sh
+scripts/purge_audit_log.py

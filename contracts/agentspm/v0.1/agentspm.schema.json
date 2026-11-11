@@ -1,0 +1,765 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agentspm:schema:asset:v0.1",
+  "title": "agentspm asset document (schema v0.1)",
+  "description": "Vendor-neutral Agent-SPM asset graph document. 8 node kinds (Agent, Model, Tool, Skill, DataStore, Identity, Consumer, EnforcementPoint) and 9 edge types: publishes (expressed as the embedded 'publisher' block on Agent/Tool/Skill), runs_as, uses_model, invokes, loads, reads/writes (the data-flow pair), consumed_by, routed_via, delegates_to. Every document carries mandatory provenance ('source'); a control must never emit a finding for an asset without provenance. Unknown attribute values are null, never a guess: controls that depend on a null attribute emit result 'unknown', never 'fail'. Core is extensible only via 'x-<org>' prefixed properties; core changes require an RFC (pre-release: ADR in-repo, see ADR-0003).",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Agent"
+    },
+    {
+      "$ref": "#/$defs/Model"
+    },
+    {
+      "$ref": "#/$defs/Tool"
+    },
+    {
+      "$ref": "#/$defs/Skill"
+    },
+    {
+      "$ref": "#/$defs/DataStore"
+    },
+    {
+      "$ref": "#/$defs/Identity"
+    },
+    {
+      "$ref": "#/$defs/Consumer"
+    },
+    {
+      "$ref": "#/$defs/EnforcementPoint"
+    }
+  ],
+  "$defs": {
+    "urn": {
+      "type": "string",
+      "description": "Asset identifier: agentspm:<type>:<org>:<name>.",
+      "pattern": "^agentspm:(agent|model|tool|skill|datastore|identity|consumer|enforcement):[a-z0-9][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._@-]*$"
+    },
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "nullableDateTime": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "RFC 3339 timestamp or null (quote timestamps in YAML so they stay strings)."
+    },
+    "nullableStringArray": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "source": {
+      "type": "object",
+      "description": "Mandatory provenance. raw_ref is a pointer into the collector source (e.g. a Graph resource path), never a payload. trust_class defaults to 'declared'; 'attested' is reserved for enforcement-point-attested attributes.",
+      "properties": {
+        "collector": {
+          "type": "string",
+          "minLength": 1
+        },
+        "collected_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "raw_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "trust_class": {
+          "enum": [
+            "attested",
+            "declared"
+          ],
+          "default": "declared"
+        }
+      },
+      "required": [
+        "collector",
+        "collected_at",
+        "raw_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ai_act": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Optional, DECLARED-ONLY core block (GAP-AIA-01). Written exclusively by a human, never by a collector; merge never overwrites it and no gating is built on it. risk_category defaults to 'unclassified'. AI Act obligations are reported conditionally with their applicability date.",
+      "properties": {
+        "risk_category": {
+          "enum": [
+            "unclassified",
+            "minimal",
+            "limited",
+            "high",
+            "prohibited"
+          ],
+          "default": "unclassified"
+        },
+        "role": {
+          "enum": [
+            "provider",
+            "deployer",
+            null
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "publisher": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Embedded form of the 'publishes' edge: who published the artifact.",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "repo": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "commit": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "signature": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false
+    },
+    "runtime": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "platform": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "namespace": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "image": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false
+    },
+    "agent_controls": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Enforcement-relevant control attributes; attested-only in merge (gateway beats declared).",
+      "properties": {
+        "human_in_loop": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "audit_sink": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "dlp_profile": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false
+    },
+    "invoke_edge": {
+      "type": "object",
+      "description": "'invokes' edge with attributes (scopes) carried on the edge.",
+      "properties": {
+        "tool": {
+          "$ref": "#/$defs/urn"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "additionalProperties": false
+    },
+    "urnArray": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/urn"
+      }
+    },
+    "nullableUrn": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/urn"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "edges": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Typed, attribute-bearing edges of the asset graph ('publishes' is expressed via the embedded publisher block).",
+      "properties": {
+        "runs_as": {
+          "$ref": "#/$defs/nullableUrn"
+        },
+        "uses_model": {
+          "$ref": "#/$defs/urnArray"
+        },
+        "invokes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/invoke_edge"
+          }
+        },
+        "loads": {
+          "$ref": "#/$defs/urnArray"
+        },
+        "reads": {
+          "$ref": "#/$defs/urnArray"
+        },
+        "writes": {
+          "$ref": "#/$defs/urnArray"
+        },
+        "consumed_by": {
+          "$ref": "#/$defs/urnArray"
+        },
+        "routed_via": {
+          "$ref": "#/$defs/nullableUrn"
+        },
+        "delegates_to": {
+          "$ref": "#/$defs/urnArray"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Agent": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "Agent"
+        },
+        "id": {
+          "$ref": "#/$defs/urn"
+        },
+        "schema_version": {
+          "const": "0.1"
+        },
+        "name": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "owner": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "team": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "lifecycle": {
+          "enum": [
+            "dev",
+            "test",
+            "prod",
+            "retired",
+            null
+          ]
+        },
+        "framework": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "runtime": {
+          "$ref": "#/$defs/runtime"
+        },
+        "publisher": {
+          "$ref": "#/$defs/publisher"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/nullableDateTime"
+        },
+        "controls": {
+          "$ref": "#/$defs/agent_controls"
+        },
+        "edges": {
+          "$ref": "#/$defs/edges"
+        },
+        "ai_act": {
+          "$ref": "#/$defs/ai_act"
+        },
+        "external_ref": {
+          "$ref": "#/$defs/external_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "schema_version",
+        "source"
+      ],
+      "patternProperties": {
+        "^x-[a-z0-9][a-z0-9-]*$": {}
+      },
+      "additionalProperties": false
+    },
+    "Model": {
+      "type": "object",
+      "description": "region and hosting MUST be present (EGRESS/DATA controls depend on them); null means unknown and yields 'unknown' findings.",
+      "properties": {
+        "kind": {
+          "const": "Model"
+        },
+        "id": {
+          "$ref": "#/$defs/urn"
+        },
+        "schema_version": {
+          "const": "0.1"
+        },
+        "name": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "provider": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "deployment": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "region": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "hosting": {
+          "enum": [
+            "saas",
+            "private",
+            "local",
+            null
+          ]
+        },
+        "data_residency": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "aibom_ref": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "ai_act": {
+          "$ref": "#/$defs/ai_act"
+        },
+        "external_ref": {
+          "$ref": "#/$defs/external_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "schema_version",
+        "source",
+        "region",
+        "hosting"
+      ],
+      "patternProperties": {
+        "^x-[a-z0-9][a-z0-9-]*$": {}
+      },
+      "additionalProperties": false
+    },
+    "Tool": {
+      "type": "object",
+      "description": "An MCP server is a Tool with type=mcp and a list of exposed tools.",
+      "properties": {
+        "kind": {
+          "const": "Tool"
+        },
+        "id": {
+          "$ref": "#/$defs/urn"
+        },
+        "schema_version": {
+          "const": "0.1"
+        },
+        "name": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "type": {
+          "enum": [
+            "mcp",
+            "api",
+            "function",
+            null
+          ]
+        },
+        "endpoint": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "scopes": {
+          "$ref": "#/$defs/nullableStringArray"
+        },
+        "publisher": {
+          "$ref": "#/$defs/publisher"
+        },
+        "signature": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "version": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "registry": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "egress_domains": {
+          "$ref": "#/$defs/nullableStringArray"
+        },
+        "exposed_tools": {
+          "$ref": "#/$defs/nullableStringArray"
+        },
+        "edges": {
+          "$ref": "#/$defs/edges"
+        },
+        "ai_act": {
+          "$ref": "#/$defs/ai_act"
+        },
+        "external_ref": {
+          "$ref": "#/$defs/external_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "schema_version",
+        "source"
+      ],
+      "patternProperties": {
+        "^x-[a-z0-9][a-z0-9-]*$": {}
+      },
+      "additionalProperties": false
+    },
+    "Skill": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "Skill"
+        },
+        "id": {
+          "$ref": "#/$defs/urn"
+        },
+        "schema_version": {
+          "const": "0.1"
+        },
+        "name": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "repo_path": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "hash": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "publisher": {
+          "$ref": "#/$defs/publisher"
+        },
+        "allowed_tools": {
+          "$ref": "#/$defs/nullableStringArray"
+        },
+        "version": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "ai_act": {
+          "$ref": "#/$defs/ai_act"
+        },
+        "external_ref": {
+          "$ref": "#/$defs/external_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "schema_version",
+        "source"
+      ],
+      "patternProperties": {
+        "^x-[a-z0-9][a-z0-9-]*$": {}
+      },
+      "additionalProperties": false
+    },
+    "DataStore": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "DataStore"
+        },
+        "id": {
+          "$ref": "#/$defs/urn"
+        },
+        "schema_version": {
+          "const": "0.1"
+        },
+        "name": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "classification": {
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "personal",
+            "special",
+            null
+          ]
+        },
+        "residency": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "retention": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "system_of_record": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "ai_act": {
+          "$ref": "#/$defs/ai_act"
+        },
+        "external_ref": {
+          "$ref": "#/$defs/external_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "schema_version",
+        "source"
+      ],
+      "patternProperties": {
+        "^x-[a-z0-9][a-z0-9-]*$": {}
+      },
+      "additionalProperties": false
+    },
+    "Identity": {
+      "type": "object",
+      "description": "An agent as a non-human identity.",
+      "properties": {
+        "kind": {
+          "const": "Identity"
+        },
+        "id": {
+          "$ref": "#/$defs/urn"
+        },
+        "schema_version": {
+          "const": "0.1"
+        },
+        "name": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "type": {
+          "enum": [
+            "entra-agent-id",
+            "app-registration",
+            "service-principal",
+            "api-key",
+            "workload-identity",
+            "user",
+            null
+          ]
+        },
+        "auth_method": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "credential_type": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "rotation_days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "owner": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "permissions": {
+          "$ref": "#/$defs/nullableStringArray"
+        },
+        "ai_act": {
+          "$ref": "#/$defs/ai_act"
+        },
+        "external_ref": {
+          "$ref": "#/$defs/external_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "schema_version",
+        "source"
+      ],
+      "patternProperties": {
+        "^x-[a-z0-9][a-z0-9-]*$": {}
+      },
+      "additionalProperties": false
+    },
+    "Consumer": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "Consumer"
+        },
+        "id": {
+          "$ref": "#/$defs/urn"
+        },
+        "schema_version": {
+          "const": "0.1"
+        },
+        "name": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "type": {
+          "enum": [
+            "user-group",
+            "agent",
+            "service",
+            null
+          ]
+        },
+        "entitlement_review_at": {
+          "$ref": "#/$defs/nullableDateTime"
+        },
+        "ai_act": {
+          "$ref": "#/$defs/ai_act"
+        },
+        "external_ref": {
+          "$ref": "#/$defs/external_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "schema_version",
+        "source"
+      ],
+      "patternProperties": {
+        "^x-[a-z0-9][a-z0-9-]*$": {}
+      },
+      "additionalProperties": false
+    },
+    "EnforcementPoint": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "EnforcementPoint"
+        },
+        "id": {
+          "$ref": "#/$defs/urn"
+        },
+        "schema_version": {
+          "const": "0.1"
+        },
+        "name": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "type": {
+          "enum": [
+            "llm-gateway",
+            "mcp-gateway",
+            "proxy",
+            null
+          ]
+        },
+        "version": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "inactive",
+            null
+          ]
+        },
+        "policies_in_force": {
+          "$ref": "#/$defs/nullableStringArray"
+        },
+        "ai_act": {
+          "$ref": "#/$defs/ai_act"
+        },
+        "external_ref": {
+          "$ref": "#/$defs/external_ref"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "schema_version",
+        "source"
+      ],
+      "patternProperties": {
+        "^x-[a-z0-9][a-z0-9-]*$": {}
+      },
+      "additionalProperties": false
+    },
+    "external_ref": {
+      "description": "Optional pointer from this asset to the organization's system of record (CMDB/IGA/ITSM). SEC-09: without a place to live, the URN-to-CMDB mapping cannot exist. The pointer is an ADDRESS, not a posture attribute - policies never read it.",
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the system of record, e.g. servicenow, insight, custom-cmdb."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Record identifier inside that system (sys_id, CI number, ...)."
+        },
+        "url": {
+          "$ref": "#/$defs/nullableString",
+          "description": "Optional deep link to the record."
+        }
+      },
+      "required": [
+        "system",
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

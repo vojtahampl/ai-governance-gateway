@@ -1,0 +1,28 @@
+# Reviewed gitleaks allowlist. Context: this is a DLP product — the test
+# suite MUST contain fake secrets to prove the detector fires, and the docs
+# MUST show Authorization headers to document the API. Every entry below is
+# a deliberate synthetic sample, reviewed 2026-11-11; nothing here allowlists
+# a real credential shape outside tests/docs.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic DLP test fixtures and documented API examples"
+paths = [
+  # DLP detector fixtures: sk-abc123..., sk_live_abcdefgh..., JWT {"user":"admin"},
+  # and a PEM-shaped private-key sample whose body is the literal word 'data'
+  # — all synthetic by construction.
+  '''tests/test_dlp\.py''',
+  '''tests/test_dlp_json\.py''',
+  '''tests/test_streaming_dlp\.py''',
+  # SDK test constant gw-test-key-1234567890 (shape-only, no entropy).
+  '''sdk/tests/test_client\.py''',
+]
+regexes = [
+  # Documented curl examples with placeholder bearer tokens (README, admin UI
+  # code-sample generator) — the "secret" is literally gw-your-api-key.
+  '''gw-your-api-key''',
+  '''gw-YOUR-KEY''',
+  '''Bearer \$\{?[A-Za-z_]''',
+]

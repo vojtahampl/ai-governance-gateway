@@ -1,0 +1,293 @@
+#!/usr/bin/env bash
+# Pre-push vulnerability scan — medium weight (~30s)
+# Part of Agent Network v3.1 integrated security pipeline
+#
+# Runs: dependency audit (pip-audit), bandit SAST, OWASP pattern check
+# Install: git config core.hooksPath .githooks
+# Bypass:  SKIP_VULN_SCAN=1 git push ...
+
+set -euo pipefail
+
+RED='\033[0;31m'
+YELLOW='\033[1;33m'
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+if [ "${SKIP_VULN_SCAN:-0}" = "1" ]; then
+    echo -e "${YELLOW}[vuln-scan] Pre-push scan skipped (SKIP_VULN_SCAN=1)${NC}"
+    exit 0
+fi
+
+FAILED=0
+SCAN_REPORT=""
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+# shellcheck source=.githooks/lib/toolenv.sh
+source "$REPO_ROOT/.githooks/lib/toolenv.sh"
+
+echo -e "${CYAN}[vuln-scan] Running pre-push security scan...${NC}"
+
+# Prostredi kontrol se stavi z requirements-dev.lock. Kdyz to nejde, NEPOKRACUJE se
+# s vynechanymi kontrolami — chybejici mereni je selhani, ne pruchod.
+# POZOR: ensure_tool_env NESMI byt v $( ), to bezi v subshellu a TOOL_ENV se zahodi.
+TOOL_ENV=""
+ENV_LOG=$(mktemp)
+if ! ensure_tool_env "$REPO_ROOT" >"$ENV_LOG" 2>&1; then
+    ENV_ERROR=$(tr '\n' ' ' < "$ENV_LOG")
+    echo -e "  ${RED}BLOCKED: prostredi kontrol nelze postavit — $ENV_ERROR${NC}"
+    echo -e "  ${RED}Kontroly se neprovedly, takze push neni cim podlozit.${NC}"
+    FAILED=1
+    SCAN_REPORT+="tool-env: FAILED ($ENV_ERROR)\n"
+fi
+rm -f "$ENV_LOG"
+
+# --- Check 1: Dependency audit (known CVEs) ---
+# Drive: `pip-audit --desc` BEZ -r, tedy audit ambientniho Pythonu, ne projektu;
+# severita grepnuta z popisu CVE (`grep -ic critical`); chybejici nastroj = tichy
+# pruchod; a `$(... | grep -c ... || echo 0)` vracelo "0\n0", na cem `[ -gt 0 ]`
+# spadlo s chybou a vyhodnotilo se jako "zadne criticaly" — tedy fail-open.
+echo -n "  Dependency CVE audit (requirements.lock)... "
+if [ -z "$TOOL_ENV" ]; then
+    echo -e "${RED}BLOCKED (prostredi kontrol chybi)${NC}"
+    SCAN_REPORT+="pip-audit: FAILED (no tool env)\n"
+else
+    AUDIT_JSON=$("$TOOL_ENV/bin/pip-audit" --progress-spinner off --format json 2>/dev/null || true)
+    set +e
+    AUDIT_VERDICT=$(printf '%s' "$AUDIT_JSON" | "$TOOL_ENV/bin/python" "$REPO_ROOT/.githooks/lib/audit_verdict.py")
+    AUDIT_RC=$?
+    set -e
+    case "$AUDIT_RC" in
+        0)
+            if [[ "$AUDIT_VERDICT" == WARN* ]]; then
+                echo -e "${YELLOW}WARNING${NC}"
+                echo "$AUDIT_VERDICT" | sed 's/^/    /'
+                SCAN_REPORT+="pip-audit: WARNING (zranitelnosti bez dostupne opravy)\n"
+            else
+                echo -e "${GREEN}OK${NC}"
+                SCAN_REPORT+="pip-audit: PASS\n"
+            fi
+            ;;
+        1)
+            echo -e "${RED}BLOCKED${NC}"
+            echo "$AUDIT_VERDICT" | sed 's/^/    /'
+            FAILED=1
+            SCAN_REPORT+="pip-audit: BLOCKED\n"
+            ;;
+        *)
+            echo -e "${RED}BLOCKED (audit se neprovedl)${NC}"
+            echo "$AUDIT_VERDICT" | sed 's/^/    /'
+            FAILED=1
+            SCAN_REPORT+="pip-audit: FAILED (audit neprovedn)\n"
+            ;;
+    esac
+fi
+
+# --- Check 2: Full Bandit SAST scan ---
+# Drive: chybejici bandit = tichy SKIP a pruchod; pocty se tahaly pres
+# `python3 -c ... except: print(0)`, takze jakakoli chyba parsovani znamenala nulu.
+echo -n "  Bandit SAST (full project)... "
+if [ -z "$TOOL_ENV" ]; then
+    echo -e "${RED}BLOCKED (prostredi kontrol chybi)${NC}"
+    SCAN_REPORT+="bandit: FAILED (no tool env)\n"
+else
+    BANDIT_JSON=$("$TOOL_ENV/bin/bandit" -r app/ -ll -q --format json 2>/dev/null || true)
+    set +e
+    BANDIT_VERDICT=$(printf '%s' "$BANDIT_JSON" | "$TOOL_ENV/bin/python" "$REPO_ROOT/.githooks/lib/bandit_verdict.py")
+    BANDIT_RC=$?
+    set -e
+    case "$BANDIT_RC" in
+        0)
+            if [[ "$BANDIT_VERDICT" == WARN* ]]; then
+                echo -e "${YELLOW}WARNING${NC}"
+                echo "$BANDIT_VERDICT" | sed 's/^/    /'
+                SCAN_REPORT+="bandit: WARNING\n"
+            else
+                echo -e "${GREEN}OK${NC}"
+                SCAN_REPORT+="bandit: PASS\n"
+            fi
+            ;;
+        1)
+            echo -e "${RED}BLOCKED${NC}"
+            echo "$BANDIT_VERDICT" | sed 's/^/    /'
+            FAILED=1
+            SCAN_REPORT+="bandit: BLOCKED\n"
+            ;;
+        *)
+            echo -e "${RED}BLOCKED (SAST se neprovedl)${NC}"
+            echo "$BANDIT_VERDICT" | sed 's/^/    /'
+            FAILED=1
+            SCAN_REPORT+="bandit: FAILED (SAST neproveden)\n"
+            ;;
+    esac
+fi
+
+# --- Check 2b: lint a typy (totez co CI) ---
+# Doplneno 17. 10. po tom, co CI naslo tri typove chyby, ktere lokalni kontroly
+# nemohly najit — hook lint ani mypy nespoustel. Brana, ktera nehlida to, na cem
+# CI pada, posila cervene buildy na server.
+echo -n "  Lint a typy (ruff + mypy)... "
+if [ -z "$TOOL_ENV" ]; then
+    echo -e "${RED}BLOCKED (prostredi kontrol chybi)${NC}"
+    SCAN_REPORT+="lint-types: FAILED (no tool env)\n"
+else
+    LINT_OUT=$("$TOOL_ENV/bin/ruff" check app/ tests/ scripts/ 2>&1)
+    LINT_RC=$?
+    TYPE_OUT=$("$TOOL_ENV/bin/mypy" app/ --ignore-missing-imports --no-error-summary 2>&1)
+    TYPE_RC=$?
+    if [ $LINT_RC -eq 0 ] && [ $TYPE_RC -eq 0 ]; then
+        echo -e "${GREEN}OK${NC}"
+        SCAN_REPORT+="lint-types: PASS\n"
+    else
+        echo -e "${RED}BLOCKED${NC}"
+        [ $LINT_RC -ne 0 ] && echo "$LINT_OUT" | tail -15 | sed 's/^/    /'
+        [ $TYPE_RC -ne 0 ] && echo "$TYPE_OUT" | grep -i error | head -15 | sed 's/^/    /'
+        FAILED=1
+        SCAN_REPORT+="lint-types: BLOCKED\n"
+    fi
+fi
+
+# --- Check 3: OWASP Top 10 patterns in diff ---
+echo -n "  OWASP pattern check (push diff)... "
+REMOTE_REF=$(git rev-parse @{upstream} 2>/dev/null || echo "HEAD~5")
+DIFF_CONTENT=$(git diff "$REMOTE_REF"..HEAD -- '*.py' 2>/dev/null || true)
+
+OWASP_FOUND=0
+if [ -n "$DIFF_CONTENT" ]; then
+    # A03: Injection
+    if echo "$DIFF_CONTENT" | grep -qP 'cursor\.execute\s*\(\s*f["\x27]|\.format\(.*\).*(?:SELECT|INSERT|UPDATE|DELETE)'; then
+        echo -e "${RED}BLOCKED${NC}"
+        echo -e "    ${RED}SQL injection pattern detected in push diff${NC}"
+        OWASP_FOUND=1
+        FAILED=1
+    fi
+    # A07: XSS via Markup/render_template_string
+    if echo "$DIFF_CONTENT" | grep -qP 'render_template_string|Markup\(.*\+|\.safe\b'; then
+        echo -e "${YELLOW}WARNING: potential XSS pattern${NC}"
+        OWASP_FOUND=1
+    fi
+    # A08: Deserialization
+    if echo "$DIFF_CONTENT" | grep -qP 'pickle\.loads?\s*\(|marshal\.loads?\s*\(|shelve\.open'; then
+        echo -e "${RED}BLOCKED${NC}"
+        echo -e "    ${RED}Unsafe deserialization detected in push diff${NC}"
+        OWASP_FOUND=1
+        FAILED=1
+    fi
+fi
+
+if [ $OWASP_FOUND -eq 0 ]; then
+    echo -e "${GREEN}OK${NC}"
+    SCAN_REPORT+="owasp-patterns: PASS\n"
+else
+    SCAN_REPORT+="owasp-patterns: FINDINGS\n"
+fi
+
+# --- Check 4: Docker security (if Dockerfile changed) ---
+DOCKER_CHANGED=$(git diff "$REMOTE_REF"..HEAD --name-only -- 'Dockerfile*' 'docker-compose*' 2>/dev/null || true)
+if [ -n "$DOCKER_CHANGED" ]; then
+    echo -n "  Docker security check... "
+    DOCKER_ISSUES=0
+
+    for df in $(echo "$DOCKER_CHANGED" | grep -E '^Dockerfile' || true); do
+        if [ -f "$df" ]; then
+            if grep -qP '^\s*USER\s+root' "$df"; then
+                echo -e "${YELLOW}WARNING: USER root in $df${NC}"
+                DOCKER_ISSUES=1
+            fi
+            if grep -qP '^\s*RUN.*curl.*\|\s*sh' "$df"; then
+                echo -e "${RED}BLOCKED: pipe-to-shell in $df${NC}"
+                DOCKER_ISSUES=1
+                FAILED=1
+            fi
+        fi
+    done
+
+    if [ $DOCKER_ISSUES -eq 0 ]; then
+        echo -e "${GREEN}OK${NC}"
+    fi
+    SCAN_REPORT+="docker: CHECKED\n"
+fi
+
+# --- Check 5: lock odpovida pyproject ---
+# Bez teto kontroly muze kdokoli pridat zavislost do pyproject a lock nechat stary;
+# image by se stavel z locku, ktery deklaraci neodpovida.
+LOCK_CHANGED=$(git diff "$REMOTE_REF"..HEAD --name-only -- 'pyproject.toml' 'requirements*.lock' 2>/dev/null || true)
+if [ -n "$LOCK_CHANGED" ]; then
+    echo -n "  Lock vs pyproject... "
+    if "$REPO_ROOT/scripts/check-lock.sh" >/dev/null 2>&1; then
+        echo -e "${GREEN}OK${NC}"
+        SCAN_REPORT+="lock-check: PASS\n"
+    else
+        echo -e "${RED}BLOCKED (requirements.lock neodpovida pyproject.toml)${NC}"
+        echo -e "    ${RED}Regenerace: ./scripts/check-lock.sh vypise prikaz${NC}"
+        FAILED=1
+        SCAN_REPORT+="lock-check: BLOCKED\n"
+    fi
+fi
+
+# --- Check 6: sken postaveneho image ---
+# Doplneno 17. 10. po tom, co CI naslo v imagi 4 HIGH, zatimco `pip-audit` nad
+# lockem hlasil 0. Jsou to dve databaze a dve odpovedi: `urllib3` a `msgpack`
+# byly vendorovane kopie UVNITR PIPU, tedy v artefaktu byly, ale v locku ne.
+# Pre-push tedy mohl rict PASS tam, kde CI rekne FAIL.
+#
+# Skenuje se jen pri zmene veci, ktere obsah image urcuji — jinak by push trval
+# zbytecne dlouho.
+IMAGE_CHANGED=$(git diff "$REMOTE_REF"..HEAD --name-only -- \
+    'Dockerfile' 'requirements*.lock' 'pyproject.toml' 2>/dev/null || true)
+if [ -n "$IMAGE_CHANGED" ]; then
+    echo -n "  Sken image (Dockerfile/lock zmeneny)... "
+    if ! command -v docker >/dev/null 2>&1; then
+        echo -e "${RED}BLOCKED (docker neni k dispozici)${NC}"
+        echo -e "    ${RED}Obsah image se zmenil a nelze ho zkontrolovat.${NC}"
+        FAILED=1
+        SCAN_REPORT+="image-scan: FAILED (no docker)\n"
+    else
+        SCAN_TAG="ai-governance-gateway:prepush-scan"
+        if ! docker build --target runtime -t "$SCAN_TAG" . >/dev/null 2>&1; then
+            echo -e "${RED}BLOCKED (image se nepostavil)${NC}"
+            FAILED=1
+            SCAN_REPORT+="image-scan: FAILED (build)\n"
+        else
+            # `ignore-unfixed` drzi stejne pravidlo jako audit zavislosti:
+            # blokuje se to, s cim jde neco udelat.
+            if docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                    aquasec/trivy:latest image --quiet --scanners vuln \
+                    --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+                    "$SCAN_TAG" >/dev/null 2>&1; then
+                echo -e "${GREEN}OK${NC}"
+                SCAN_REPORT+="image-scan: PASS\n"
+            else
+                echo -e "${RED}BLOCKED${NC}"
+                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+                    aquasec/trivy:latest image --quiet --scanners vuln \
+                    --severity HIGH,CRITICAL --ignore-unfixed "$SCAN_TAG" 2>/dev/null \
+                    | grep -E "^\\│|Total:" | head -20 | sed 's/^/    /'
+                FAILED=1
+                SCAN_REPORT+="image-scan: BLOCKED\n"
+            fi
+        fi
+    fi
+fi
+
+# --- Write scan report (consumed by external review tooling) ---
+REPORT_DIR=".vuln-scan-reports"
+mkdir -p "$REPORT_DIR"
+REPORT_FILE="$REPORT_DIR/last-pre-push-scan.txt"
+{
+    echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "branch: $(git branch --show-current)"
+    echo "commit: $(git rev-parse HEAD)"
+    echo "status: $([ $FAILED -eq 0 ] && echo 'PASS' || echo 'BLOCKED')"
+    echo "---"
+    echo -e "$SCAN_REPORT"
+} > "$REPORT_FILE"
+
+if [ $FAILED -ne 0 ]; then
+    echo ""
+    echo -e "${RED}[vuln-scan] Pre-push BLOCKED. Fix findings above or use SKIP_VULN_SCAN=1 to bypass.${NC}"
+    echo -e "${RED}[vuln-scan] Report: $REPORT_FILE${NC}"
+    exit 1
+fi
+
+echo -e "${GREEN}[vuln-scan] All pre-push checks passed.${NC}"
