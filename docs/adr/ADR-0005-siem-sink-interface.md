@@ -38,8 +38,10 @@ sink **in addition to** the existing webhook, gated by the same
 `enabled_events` and rate-limit window.
 
 Reference transports shipped: **`SyslogSink`** (CEF over RFC 5424 syslog,
-UDP/TCP) and **`SplunkHecSink`** (HTTP). Adding Sentinel/OCSF is a new class
-implementing the same protocol.
+UDP/TCP), **`SplunkHecSink`** (HTTP), and **`SentinelSink`** (Microsoft Sentinel
+via the Log Analytics Data Collector API, HMAC SharedKey signed). Adding OCSF /
+the modern Sentinel DCR+Entra path is a new class implementing the same
+protocol.
 
 This PoC is deliberately **additive**: the tested webhook path is untouched, so
 its SSRF/retry/encryption guarantees and tests stand unchanged. An absent
@@ -87,6 +89,8 @@ Example config (`system_config` key `alerting.siem_sinks`):
   2. **Secrets.** The HEC token is read from config as-is in the PoC; route it
      through the encrypted-config path the webhook `auth_header` uses.
   3. **TLS syslog** (wrap the TCP socket in `ssl`) and **client-cert** auth.
+  3b. **Sentinel via DCR + Entra** (Data Collection Rule/Endpoint, OAuth2) as
+     the modern alternative to the Data Collector API shipped here.
   4. **Definable metrics** for threshold rules — extend the
      `threshold_checker` metric catalog so rules can reference any exported
      Prometheus series, not only the current hardcoded set.

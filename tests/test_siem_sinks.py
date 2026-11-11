@@ -88,3 +88,36 @@ class TestDispatchIsolation(unittest.IsolatedAsyncioTestCase):
         with patch("app.alerting.sinks.build_sinks", return_value=[]):
             dispatched = await svc._dispatch_to_sinks("auth_failure", {}, {})
         self.assertFalse(dispatched)
+
+
+class TestSentinelSink(unittest.TestCase):
+    def test_signature_matches_data_collector_api_spec(self):
+        import base64
+        import hashlib
+        import hmac
+
+        from app.alerting.sinks import SentinelSink
+
+        key = base64.b64encode(b"super-secret-shared-key").decode()
+        sink = SentinelSink(workspace_id="ws-123", shared_key=key)
+        rfc = "Mon, 01 Jan 2026 00:00:00 GMT"
+        got = sink._signature(42, rfc)
+
+        # Recompute the SharedKey signature independently from the spec.
+        canonical = f"POST\n42\napplication/json\nx-ms-date:{rfc}\n/api/logs"
+        digest = hmac.new(
+            base64.b64decode(key), canonical.encode("utf-8"), hashlib.sha256
+        ).digest()
+        expected = f"SharedKey ws-123:{base64.b64encode(digest).decode()}"
+        self.assertEqual(got, expected)
+
+    def test_build_sinks_adds_sentinel(self):
+        from app.alerting.sinks import SentinelSink, build_sinks
+
+        sinks = build_sinks({"siem_sinks": [
+            {"type": "sentinel", "enabled": True, "workspace_id": "w",
+             "shared_key": "a2V5", "log_type": "MyTable"},
+        ]})
+        self.assertEqual([s.name for s in sinks], ["sentinel"])
+        self.assertIsInstance(sinks[0], SentinelSink)
+        self.assertEqual(sinks[0].log_type, "MyTable")

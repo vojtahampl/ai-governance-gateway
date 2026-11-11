@@ -30,10 +30,12 @@ Design notes (for review):
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import socket
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from email.utils import formatdate
 from typing import Protocol, runtime_checkable
 
 logger = logging.getLogger(__name__)
@@ -133,6 +135,68 @@ class SplunkHecSink:
             resp.raise_for_status()
 
 
+# --- Microsoft Sentinel (Log Analytics Data Collector API) ------------------
+
+
+@dataclass
+class SentinelSink:
+    """Microsoft Sentinel via the Log Analytics HTTP Data Collector API: signs
+    the JSON event with the workspace shared key (HMAC-SHA256) and POSTs it to a
+    custom table (``log_type`` lands as ``<log_type>_CL``). Self-contained
+    (workspace id + shared key); the modern Data Collection Rule / Entra path is
+    a documented next adapter (ADR-0005)."""
+
+    workspace_id: str
+    shared_key: str
+    log_type: str = "AIGatewayAlert"
+    name: str = "sentinel"
+
+    async def deliver(self, event_type: str, payload: dict) -> None:
+        import httpx
+
+        from app.alerting.service import format_siem_event
+
+        event = format_siem_event(event_type, payload, fmt="json")
+        record = (
+            {**event, "EventType": event_type}
+            if isinstance(event, dict)
+            else {"EventType": event_type, "message": str(event)}
+        )
+        body = json.dumps([record]).encode("utf-8")
+        rfc1123 = formatdate(usegmt=True)
+        url = (
+            f"https://{self.workspace_id}.ods.opinsights.azure.com"
+            "/api/logs?api-version=2016-04-01"
+        )
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": self._signature(len(body), rfc1123),
+            "Log-Type": self.log_type,
+            "x-ms-date": rfc1123,
+        }
+        async with httpx.AsyncClient(timeout=5) as client:
+            resp = await client.post(url, content=body, headers=headers)
+            resp.raise_for_status()
+
+    def _signature(self, content_length: int, rfc1123_date: str) -> str:
+        """SharedKey authorization header: HMAC-SHA256 over the canonical request
+        string, per the Log Analytics Data Collector API spec."""
+        import base64
+        import hashlib
+        import hmac
+
+        canonical = (
+            f"POST\n{content_length}\napplication/json\n"
+            f"x-ms-date:{rfc1123_date}\n/api/logs"
+        )
+        decoded_key = base64.b64decode(self.shared_key)
+        digest = hmac.new(
+            decoded_key, canonical.encode("utf-8"), hashlib.sha256
+        ).digest()
+        signature = base64.b64encode(digest).decode("utf-8")
+        return f"SharedKey {self.workspace_id}:{signature}"
+
+
 # --- registry ----------------------------------------------------------------
 
 
@@ -166,6 +230,14 @@ def build_sinks(config: dict) -> list[Sink]:
                         url=spec["url"],
                         token=spec["token"],
                         verify_tls=bool(spec.get("verify_tls", True)),
+                    )
+                )
+            elif kind == "sentinel":
+                sinks.append(
+                    SentinelSink(
+                        workspace_id=spec["workspace_id"],
+                        shared_key=spec["shared_key"],
+                        log_type=str(spec.get("log_type", "AIGatewayAlert")),
                     )
                 )
             else:
