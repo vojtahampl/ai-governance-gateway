@@ -35,8 +35,18 @@ Your App  -->  AI Governance Gateway  -->  OpenAI / Anthropic / Azure / Ollama
                +-- Compliance endpoints (DSAR, ROPA, DPIA, breach register, DORA)
 ```
 
-**Zero migration cost** — uses the standard OpenAI Chat Completions API.
-Point your `OPENAI_BASE_URL` at the gateway and everything works.
+**Drop-in for the chat-completions subset** — point `OPENAI_BASE_URL` at
+the gateway. Honest version: the gateway implements a governed SUBSET of the
+OpenAI API and **rejects loudly (422, naming the field) anything it will not
+honor** — it never silently drops a capability you asked for.
+
+| Supported | Not supported (422) |
+|---|---|
+| `model`, `messages` (system/user/assistant, string content), `max_tokens`, `temperature`, `stream` (SSE), `metadata` (gateway-side audit correlation) | `tools` / function calling, `response_format`, `top_p`, `n`, penalties, logprobs, multi-part/image content, `name` on messages |
+
+If your client depends on a field from the right column, the gateway is not
+a transparent proxy for you yet — that is a roadmap conversation, not a
+silent degradation.
 
 ## Deployment model — read this before a POC
 
@@ -76,8 +86,10 @@ around.
 
 ### Adapter pattern
 
-Adding a new LLM provider is one file (~100 LOC) implementing the
-`ProviderAdapter` ABC:
+Adding a new LLM provider is one adapter file (113–203 LOC today —
+measured, not estimated) implementing the `ProviderAdapter` ABC, plus a
+registry entry in `app/adapters/registry.py` and, if the provider needs
+credentials, a settings field:
 
 ```
 ProviderAdapter (abstract)
@@ -147,6 +159,13 @@ original error is preserved if failover also fails.
 - **DORA**: exit-strategy and concentration-risk endpoints; DR test script with measured RTO
 - Retention purge with cryptographic anchoring (see audit chain above)
 
+**Pairs with [agentspm](https://github.com/vojtahampl/agentspm)** (same
+author, `pip install agentspm`): the gateway enforces and emits a signed
+posture feed; agentspm reads it — plus your IdP — into an asset graph and
+evidence-grade posture reports. Each stands alone; the pairing is a
+versioned, sha256-pinned HTTP contract (`contracts/agentspm/`), not a
+dependency.
+
 The gateway gives the deployer **evidence material** for GDPR art. 30/35,
 AI Act art. 12/26(6) logging and art. 14 oversight — it does not make the
 regulatory assessment for you, and does not claim to.
@@ -185,7 +204,7 @@ regulatory assessment for you, and does not claim to.
 Every number below is one command away from verification:
 
 ```
-Tests:          802 test functions in 45 files     (grep -rE 'def test_' tests/ | wc -l)
+Tests:          832 test functions in 51 files     (grep -rE 'def test_' tests/ | wc -l)
 Migrations:      27 Alembic revisions              (ls migrations/versions/*.py | wc -l)
 Services:         4 core + 3 demo + 1 optional     (docker compose config --services)
 Providers:        4 (OpenAI, Anthropic, Azure OpenAI, Ollama)
@@ -246,6 +265,16 @@ docker compose exec gateway alembic upgrade head
 ```
 
 Gateway: `http://localhost:8000` · Admin UI: `/admin` (behind SSO) · API docs: `/api-docs`
+
+**Evaluate without an IdP** (fastest honest POC — API path only, admin UI
+needs SSO by design):
+
+```bash
+docker compose -f docker-compose.poc.yml up -d      # gateway + postgres + redis, no OIDC needed
+```
+
+Want SSO in the POC? `scripts/keycloak-e2e.sh` spins a full Keycloak +
+gateway stack in ~2 minutes and proves the login path end to end.
 
 Optional profiles — **never started by default**:
 

@@ -1,7 +1,40 @@
 import json
 import logging
+import re
 import sys
 from datetime import datetime, timezone
+
+# Shape-based scrubbing (revalidation C7a/GDPR-01): the allowlist below
+# controls WHICH fields reach the log; these patterns control WHAT their
+# values may contain. Fields like `admin` or `user` legitimately exist for
+# audit attribution — but an e-mail address in an OPERATIONAL log is personal
+# data with no retention control, so the shape is replaced, not the field.
+# Pattern source: the same shapes the DLP engine blocks at the request layer.
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_SECRET_RES = (
+    re.compile(r"\bsk_(?:live|test)_[a-zA-Z0-9]{8,}\b"),
+    re.compile(r"\bsk-[a-zA-Z0-9_-]{16,}\b"),
+    re.compile(r"\bgw-[a-zA-Z0-9]{16,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b"),
+)
+_EMAIL_PLACEHOLDER = "[email-redacted]"
+_SECRET_PLACEHOLDER = "[secret-redacted]"
+
+
+def scrub_value(value):
+    """Replace e-mail- and secret-shaped substrings in any nested value."""
+    if isinstance(value, str):
+        scrubbed = _EMAIL_RE.sub(_EMAIL_PLACEHOLDER, value)
+        for pattern in _SECRET_RES:
+            scrubbed = pattern.sub(_SECRET_PLACEHOLDER, scrubbed)
+        return scrubbed
+    if isinstance(value, dict):
+        return {key: scrub_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub_value(item) for item in value]
+    return value
 
 
 class StructuredJSONFormatter(logging.Formatter):
@@ -60,7 +93,7 @@ class StructuredJSONFormatter(logging.Formatter):
             "level": record.levelname,
             "service": "ai-llm-gateway",
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": scrub_value(record.getMessage()),
         }
 
         dropped: list[str] = []
@@ -68,7 +101,7 @@ class StructuredJSONFormatter(logging.Formatter):
             if key in self._RECORD_INTERNALS or key in self.BASE_FIELDS:
                 continue
             if key in self.SAFE_FIELDS:
-                log_entry[key] = self._truncate(value)
+                log_entry[key] = self._truncate(scrub_value(value))
             else:
                 dropped.append(key)
 
@@ -76,7 +109,7 @@ class StructuredJSONFormatter(logging.Formatter):
             log_entry["dropped_fields"] = sorted(dropped)
 
         if record.exc_info:
-            log_entry["exception"] = self.formatException(record.exc_info)
+            log_entry["exception"] = scrub_value(self.formatException(record.exc_info))
 
         return json.dumps(log_entry, default=str)
 

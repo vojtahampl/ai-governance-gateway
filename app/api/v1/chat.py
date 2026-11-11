@@ -75,6 +75,11 @@ MAX_PROMPT_CHARS = 400_000
 
 
 class MessageInput(BaseModel):
+    # Same fail-loud rule as ChatRequest (C2): unknown message keys
+    # (`name`, `tool_calls`, multi-part content, ...) are rejected with a
+    # 422 naming the field, never silently dropped.
+    model_config = {"extra": "forbid"}
+
     role: str = Field(
         ...,
         pattern="^(system|user|assistant)$",
@@ -104,7 +109,15 @@ class MetadataInput(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    model_config = {"json_schema_extra": {"examples": [
+    # FAIL-LOUD on unsupported OpenAI fields (independent revalidation C2):
+    # without extra="forbid", pydantic silently DROPPED `tools`,
+    # `response_format`, `top_p`, ... — an OpenAI client sending tools got a
+    # response with no tool calls and no explanation. A governance gateway
+    # must reject what it will not honor, not swallow it. The supported
+    # subset is documented in README ("Supported OpenAI subset") and the 422
+    # from this model names the offending field. Breaking change for clients
+    # that relied on silent dropping — deliberately.
+    model_config = {"extra": "forbid", "json_schema_extra": {"examples": [
         {
             "model": "gpt-4o-mini",
             "messages": [

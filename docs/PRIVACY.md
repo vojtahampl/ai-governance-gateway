@@ -57,6 +57,15 @@ profile) keeps inference entirely inside your boundary — that choice is
 yours, and the provider-aware DLP policy is stricter toward cloud
 providers for exactly this reason.
 
+## DPIA screening pointer
+
+Deploying the gateway to govern EMPLOYEE AI usage can constitute employee
+monitoring in some jurisdictions — run your DPIA screening before rollout
+(the DPIA export gives you the data-flow inputs; the assessment is yours).
+If you negotiate with works councils / employee representatives, the
+metadata-only audit design and the shape-stripped logs are the facts to put
+on the table.
+
 ## Breach handling
 
 The breach register ships with 24 h/72 h deadline fields and pre-filled

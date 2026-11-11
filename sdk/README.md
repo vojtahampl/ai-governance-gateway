@@ -5,7 +5,9 @@ Python client for [AI Governance Gateway](https://github.com/vojtahampl/ai-gover
 ## Installation
 
 ```bash
-pip install ai-governance-gateway
+# The SDK is not published to PyPI (deliberately — it versions with the
+# gateway, not independently). Install from the repository:
+pip install "git+https://github.com/vojtahampl/ai-governance-gateway.git#subdirectory=sdk"
 ```
 
 ## Quick Start

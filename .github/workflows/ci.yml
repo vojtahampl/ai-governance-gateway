@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege for the default GITHUB_TOKEN (revalidation ISO-03):
+# CI only reads the repo; release.yml declares its own write scopes.
+permissions:
+  contents: read
+
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
@@ -48,39 +53,41 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      # Instalace z locku s vynucenymi hashi. Drive `pip install -e ".[dev]"` nad
-      # `>=` rozsahy, takze CI testovalo jinou kombinaci verzi nez ta, ktera se
-      # nasazuje — "nasazene == testovane" nebylo cim dolozit.
+      # Install from the lock with enforced hashes. Previously
+      # `pip install -e ".[dev]"` over `>=` ranges — CI tested a different
+      # version mix than production; "deployed == tested" had no proof.
       - name: Install dependencies from lock
         run: |
           python -m pip install --upgrade pip
           pip install --require-hashes -r requirements-dev.lock
           pip install --no-deps -e .
 
-      # Bez teto kontroly muze kdokoli pridat zavislost do pyproject a lock nechat
-      # stary; image by se stavel z locku, ktery deklaraci neodpovida.
+      # Without this check anyone can add a dependency to pyproject and
+      # leave the lock stale; the image would build from a lock that no
+      # longer matches the declaration.
       - name: Lock matches pyproject
         run: ./scripts/check-lock.sh
 
-      # Image se stavi uz tady, aby ho mohly skenovat dalsi kroky. Drive se
-      # v CI nestavel vubec, takze se skenovalo neco jineho, nez co se nasazuje.
+      # The image is built here so later steps can scan it. Previously CI
+      # never built it at all — the scans covered something other than what
+      # ships.
       - name: Build runtime image
         run: docker build --target runtime -t ai-governance-gateway:ci .
 
-      # Doklad, ze v imagi je presne to, co je v locku.
+      # Evidence that the image contains exactly what the lock declares.
       - name: Verify image matches lock
         run: |
           docker run --rm --entrypoint python ai-governance-gateway:ci \
             /app/scripts/list_installed.py \
             | python scripts/verify_image_pins.py requirements.lock
 
-      # SBOM popisuje ARTEFAKT. Drive `cyclonedx-py environment` popisoval
-      # prostredi CI a krok mel `continue-on-error: true`, takze jeho selhani
-      # nic neznamenalo.
+      # The SBOM describes the ARTIFACT. Previously `cyclonedx-py
+      # environment` described the CI environment and the step carried
+      # `continue-on-error: true`, so its failure meant nothing.
       - name: Generate SBOM for the image
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:latest image --format cyclonedx --output /dev/stdout \
+            aquasec/trivy@sha256:2416d1f74045b57274df1a340eee6b510cacd73c66a6ccb8da092b117eb7d222 image --format cyclonedx --output /dev/stdout \
             ai-governance-gateway:ci > sbom.json
           test -s sbom.json
 
@@ -93,34 +100,36 @@ jobs:
           retention-days: 90
 
       - name: Lint with ruff
-        # `scripts/` se nelintovalo vubec, pritom tam lezi kod, ktery rozhoduje
-        # o nasazeni (verify_image_pins, record_*_evidence, purge).
+        # `scripts/` used to be unlinted — yet that is where deployment
+        # decisions live (verify_image_pins, record_*_evidence, purge).
         run: ruff check app/ tests/ scripts/
 
       - name: Type check with mypy
         run: mypy app/ --ignore-missing-imports --no-error-summary
 
-      # `--skip B608` vypinalo detekci SQL injection v CELEM projektu, vcetne mist,
-      # kde by nalez pravdivy byl. Vyjimky jsou ted cilene (`# nosec` s duvodem na
-      # konkretnim radku) a vlastnost drzi tests/test_sql_binding.py.
+      # `--skip B608` used to disable SQL-injection detection project-wide,
+      # including places where a finding would be true. Exceptions are now
+      # targeted (`# nosec` with an on-line reason) and the property is
+      # pinned by tests/test_sql_binding.py.
       - name: Security scan with bandit
         run: bandit -r app/ -ll -q
 
-      # Audituje se nainstalovane prostredi, ktere JE lock (viz krok instalace).
-      # Rozhodovani je ve .githooks/lib/audit_verdict.py, takze CI a lokalni gate
-      # pouzivaji totez pravidlo: oprava existuje -> blokuj, bez opravy -> varuj.
-      # Prazdny vystup je selhani, ne pruchod.
+      # Audits the installed environment, which IS the lock (see the
+      # install step). The verdict logic lives in
+      # .githooks/lib/audit_verdict.py, so CI and the local gate share one
+      # rule: fix exists -> block, no fix -> warn. Empty output is a
+      # failure, not a pass.
       - name: Dependency audit
         run: |
           set -o pipefail
           pip-audit --progress-spinner off --format json \
             | python .githooks/lib/audit_verdict.py
 
-      # `exit-code: '0'` znamenalo, ze kontrola nemohla selhat — tedy nehlidala nic.
-      # Skenuje se postaveny image (to, co se nasazuje), ne pracovni kopie.
-      # `ignore-unfixed` drzi stejne pravidlo jako pre-push gate: blokuje se to,
-      # s cim jde neco udelat; nezalepitelne CVE zakladniho image by jinak
-      # zablokovalo kazdy merge a vedlo k trvalemu obchazeni.
+      # `exit-code: '0'` once meant the check could not fail — it guarded
+      # nothing. The BUILT image is scanned (what ships), not the worktree.
+      # `ignore-unfixed` keeps the same rule as the pre-push gate: block
+      # what can be acted on; an unfixable base-image CVE would otherwise
+      # block every merge and train everyone to bypass the gate.
       - name: Container image scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -130,7 +139,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
 
-      # Detekce tajemstvi v repu — nizka falesna pozitivita, takze muze blokovat.
+      # Secret detection over the repo — low false-positive rate, so it may block.
       - name: Secret scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -139,9 +148,9 @@ jobs:
           scanners: 'secret'
           exit-code: '1'
 
-      # Brany nasazeni jsou shellove skripty a jejich defekty byly shellove
-      # (tichy preskok pri chybejicim `gh`, overovani jen cesty zdraví), takze se
-      # testuji podstrcenymi nastroji — bez dockeru a bez site.
+      # Deployment gates are shell scripts and their defects were
+      # shell-shaped (silent skip on missing `gh`, health-path-only checks),
+      # so they are tested with stubbed tools — no docker, no network.
       - name: Language lint (overclaim guard)
         run: python3 scripts/language_lint.py
 
@@ -163,22 +172,20 @@ jobs:
           GATEWAY_DLP_ADMIN_EMAILS: "dlp@test.com"
           GATEWAY_RATE_LIMIT_ADMIN_EMAILS: "ratelimit@test.com"
           GATEWAY_VIEWER_EMAILS: "viewer@test.com"
-        # `-k "not test_cooldown_prevents_refire"` odstraneno: ten test v plnem behu
-        # prochazi (zmereno 17. 10.). Kdyby zacal selhavat, oprava je udelat ho
-        # deterministickym, ne ho zase vyradit.
-        # `--ignore=tests/test_e2e_live.py` zustava, a je to ROZHODNUTI z 17. 10. 2026,
-        # ne provizorium: dat realne credentials provideru do GitHub Secrets by
-        # znamenalo, ze produkcni klice k placenym uctum lezi u tretí strany a vidi
-        # je kazdy workflow. E2E se proto spousti rucne pred nasazenim:
-        # `./scripts/run-e2e.sh` (a ten SELZE, kdyz sluzba nebezi — jinak by se
-        # testy jen preskocily a vypadalo by to jako uspech).
+        # `--ignore=tests/test_e2e_live.py` is a DECISION, not a stopgap:
+        # putting real provider credentials into GitHub Secrets would park
+        # production keys to paid accounts at a third party, visible to
+        # every workflow. Live E2E runs manually before a deployment:
+        # `./scripts/run-e2e.sh` (which FAILS when the service is down —
+        # silently skipped tests would look like success).
         run: pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=40 --ignore=tests/test_e2e_live.py
 
-  # Secret scan nad worktree. Vedome BEZ fetch-depth: 0 — privatni historie
-  # identifikatory obsahuje a obsahovat smi (verejny mirror zacina cistym
-  # commitem; full-history sken mirroru je soucast publikacniho postupu).
-  # Konfigurace .gitleaks.toml allowlistuje VYHRADNE synteticke DLP fixtury
-  # a dokumentacni placeholdery — kazda polozka s duvodem.
+  # Secret scan over the worktree. Deliberately WITHOUT fetch-depth: 0 —
+  # the development history may contain internal identifiers (the public
+  # tree starts from a clean commit; a full-history scan is part of the
+  # publication procedure). The .gitleaks.toml config allowlists ONLY
+  # synthetic DLP fixtures and documentation placeholders, each with its
+  # reason.
   secret-scan:
     runs-on: ubuntu-latest
     steps:
@@ -192,11 +199,12 @@ jobs:
           # git mode nad shallow checkoutem = presne tracked obsah HEAD
           /tmp/gitleaks detect --source . --no-banner --config .gitleaks.toml
 
-  # Upgrade path N-1 -> N: dosavadni CI migrovalo jen PRAZDNOU databazi, takze
-  # "27 migraci zelene" nerikalo nic o upgradu existujiciho nasazeni. Tenhle
-  # job postavi schema na POSLEDNIM TAGU (stav, ktery zakaznici realne maji)
-  # a tepr potom pusti `alembic upgrade head` soucasneho stromu nad touz DB.
-  # Selze-li, zlomili jsme upgrade, ne instalaci.
+  # Upgrade path N-1 -> N: CI used to migrate only an EMPTY database, so
+  # "all migrations green" said nothing about upgrading an existing
+  # deployment. This job builds the schema at the LAST TAG (the state
+  # customers actually run) and only then runs the current tree's
+  # `alembic upgrade head` over that same DB. If it fails, we broke the
+  # upgrade, not the install.
   migration-upgrade-path:
     runs-on: ubuntu-latest
     services:

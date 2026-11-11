@@ -19,24 +19,24 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://gateway:${DB_PASSWORD}@postgres:5432/gateway
-      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - DATABASE_URL=postgresql+asyncpg://gateway:${DB_PASSWORD:?set a database password}@postgres:5432/gateway
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?set a redis password}@redis:6379/0
       - ENVIRONMENT=production
       - LOG_LEVEL=INFO
-      - SECRET_KEY=${SECRET_KEY}
+      - SECRET_KEY=${SECRET_KEY:?required - generate a 64-char hex secret, see .env.example}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - ADMIN_UI_USERNAME=${ADMIN_UI_USERNAME:-admin}
       - ADMIN_UI_PASSWORD_HASH=${ADMIN_UI_PASSWORD_HASH}
-      - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET}
+      - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET:?must differ from SECRET_KEY}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS}
       # POVINNE. Endpoint /metrics je publikovany mimo identitni proxy, takze jeho
       # autentizace stoji vyhradne na tomto tokenu. Od nasazeni fail-closed guardu
       # (18. 10. 2026) plati: neuvedeni = telemetrie se NEVYDA (401), nikoli
       # "telemetrie bez kontroly" -- to byl stav do te doby a tenhle komentar ho
       # tvrdil i pote, co ho oprava vyvratila.
-      - METRICS_TOKEN=${METRICS_TOKEN}
-      - AUDIT_CHECKPOINT_KEY=${AUDIT_CHECKPOINT_KEY}
+      - METRICS_TOKEN=${METRICS_TOKEN:?metrics are fail-closed behind this token}
+      - AUDIT_CHECKPOINT_KEY=${AUDIT_CHECKPOINT_KEY:?must differ from AUDIT_HMAC_KEY}
       - AUDIT_CHECKPOINT_WEBHOOK=${AUDIT_CHECKPOINT_WEBHOOK:-}
       - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
       - AZURE_OPENAI_TENANT_ID=${AZURE_OPENAI_TENANT_ID:-}
@@ -54,7 +54,7 @@ services:
       - SSO_ROLES_CLAIM=${SSO_ROLES_CLAIM:-roles}
       - POSTURE_SCOPE_CLAIM=${POSTURE_SCOPE_CLAIM:-scp}
       - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-}
-      - CONFIG_ENCRYPTION_KEY=${CONFIG_ENCRYPTION_KEY:-}
+      - CONFIG_ENCRYPTION_KEY=${CONFIG_ENCRYPTION_KEY:?encrypts stored credentials and alert auth headers}
       # Posture feedy pro agentspm (ADR-0002/0004). Bez predani do kontejneru
       # by nastaveni v `.env` neplatilo — hlida tests/test_env_passthrough.py.
       - POSTURE_NAMESPACE=${POSTURE_NAMESPACE:-gateway}
@@ -62,8 +62,9 @@ services:
       - POSTURE_READER_TOKEN=${POSTURE_READER_TOKEN:-}
       - POSTURE_SIGNING_KEY_B64=${POSTURE_SIGNING_KEY_B64:-}
       - POSTURE_SIGNING_KID=${POSTURE_SIGNING_KID:-}
-      - AUDIT_HMAC_KEY=${AUDIT_HMAC_KEY:-}
+      - AUDIT_HMAC_KEY=${AUDIT_HMAC_KEY:?audit chain is mandatory; 32+ chars}
       - RUN_MIGRATIONS=${RUN_MIGRATIONS:-auto}
+      - AUDIT_LOG_RETENTION_DAYS=${AUDIT_LOG_RETENTION_DAYS:-90}
     depends_on:
       postgres:
         condition: service_healthy
@@ -98,7 +99,7 @@ services:
 
   oauth2-proxy:
     logging: *default-logging
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5@sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916
     ports:
       - "127.0.0.1:4180:4180"
     environment:
@@ -148,7 +149,7 @@ services:
 
   postgres:
     logging: *default-logging
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
     environment:
       POSTGRES_USER: gateway
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -180,7 +181,7 @@ services:
     # or /health will report degraded (measured 2026-11-11).
     profiles: ["local-inference"]
     logging: *default-logging
-    image: ollama/ollama:0.35.0
+    image: ollama/ollama:0.35.0@sha256:2a6e883b917fc543389599dae79918f5cac9e1438890506982f44aa4f5625d01
     ports:
       - "127.0.0.1:11434:11434"
     volumes:
@@ -289,7 +290,7 @@ services:
 
   redis:
     logging: *default-logging
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
     ports:
       - "127.0.0.1:6379:6379"
     command: >

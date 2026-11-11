@@ -106,7 +106,7 @@ class TestGatewayEnvPassthrough(unittest.TestCase):
             for m in re.finditer(r"^([A-Z0-9_]+)=", ENV_EXAMPLE.read_text(encoding="utf-8"), re.M)
         }
         known_exceptions = {
-            "ADMIN_UI_KEY", "DB_PASSWORD", "DATABASE_URL", "REDIS_URL",
+            "ADMIN_UI_KEY", "DB_PASSWORD", "REDIS_PASSWORD", "DATABASE_URL", "REDIS_URL",
             "ENVIRONMENT", "LOG_LEVEL",
             "BACKUP_AGE_RECIPIENT", "BACKUP_OFFSITE_TARGET",
         }

@@ -248,7 +248,7 @@ async def get_incident_taxonomy(
                 "nis2_reporting": {"initial_report": "24h (ZoKB § 264/2025)", "update_report": "72h", "final_report": "After resolution", "reference": "Zákon č. 264/2025 Sb."},
                 "gdpr_reporting": "72h to UOOU if personal data involved",
                 "escalation_sla": "Immediate — DPO + management notified within 1h",
-                "auto_actions": ["fire_alert to all SIEM channels", "create breach_report automatically"],
+                "auto_actions": ["fire_alert to all SIEM channels"], "manual_actions": ["create a breach_report via the breach register (POST /v1/admin/compliance/breach) — not automated"],
             },
             {
                 "level": 2,

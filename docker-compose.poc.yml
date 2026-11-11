@@ -1,0 +1,80 @@
+# POC stack WITHOUT an identity provider (revalidation TQ-09/BIZ-04).
+#
+# What this is: the fastest honest way to evaluate the GOVERNED API PATH —
+# API-key auth, rate limits, DLP, audit chain — without standing up an OIDC
+# IdP first. What it is NOT: a production shape. The admin UI requires SSO
+# by design and is NOT reachable in this stack; manage clients with the CLI
+# (scripts/create_client.py) and read the audit trail via psql or the API.
+#
+#   cp .env.example .env     # fill the core values (no OAUTH2_* needed here)
+#   docker compose -f docker-compose.poc.yml up -d
+#   docker compose -f docker-compose.poc.yml exec gateway alembic upgrade head
+#   docker compose -f docker-compose.poc.yml exec gateway \
+#     python scripts/create_client.py --name poc --policy standard
+#   curl -s localhost:8000/v1/chat/completions -H "Authorization: Bearer <key>" ...
+#
+# Want SSO in the POC too? scripts/keycloak-e2e.sh spins a full Keycloak +
+# gateway stack in ~2 minutes and proves the login path end to end.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  gateway:
+    logging: *default-logging
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-poc}
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://gateway:${DB_PASSWORD:?set a database password}@postgres:5432/gateway
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?set a redis password}@redis:6379/0
+      - ENVIRONMENT=development
+      - LOG_LEVEL=INFO
+      - SECRET_KEY=${SECRET_KEY:?required - see .env.example}
+      - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET:?must differ from SECRET_KEY}
+      - CONFIG_ENCRYPTION_KEY=${CONFIG_ENCRYPTION_KEY:?encrypts stored credentials}
+      - AUDIT_HMAC_KEY=${AUDIT_HMAC_KEY:?audit chain is mandatory; 32+ chars}
+      - METRICS_TOKEN=${METRICS_TOKEN:?metrics are fail-closed behind this token}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - RUN_MIGRATIONS=${RUN_MIGRATIONS:-auto}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  postgres:
+    logging: *default-logging
+    image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set a database password}
+      POSTGRES_DB: gateway
+    volumes:
+      - poc_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    logging: *default-logging
+    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set a redis password}"]
+    restart: unless-stopped
+
+volumes:
+  poc_postgres_data:

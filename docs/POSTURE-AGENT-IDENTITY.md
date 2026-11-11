@@ -1,55 +1,66 @@
-# Deklarovana identita agenta (`X-Agent-Id`) — co se zapisuje a co to kryje
+# Declared agent identity (`X-Agent-Id`) — what gets recorded and what covers it
 
-Doplnek k **ADR-0004** v repu agentspm (krok 2 implementovan 27. 10. 2026).
+Companion note to **ADR-0004** in the agentspm repository.
 
-## Tri stavy, ktere musi zustat rozlisitelne
+## Three states that must stay distinguishable
 
-| Hlavicka | Co se stane | Proc |
+| Header | What happens | Why |
 |---|---|---|
-| **chybi** | `agent_id: null` v posture udalosti | Kontrakt to povoluje; spotrebitel to cte jako **neverejne routovani** (EGRESS-001). Neni to chyba. |
-| **je, ale URN je neplatne** | **400**, pozadavek se neprovede | Hlavicka je nepovinna. Kdo ji posle, posila ji spravne. Tiche zahozeni by znamenalo, ze volajici mysli, ze je jeho provoz oznaceny, a pritom neni. |
-| **je a URN je platne** | zapise se do `agent_declarations`, udalost ho nese | Deklarace, ne identita. |
+| **absent** | `agent_id: null` on the posture event | The contract allows it; the consumer reads it as **unattributed routing** (EGRESS-001). Not an error. |
+| **present but invalid URN** | **400**, the request is not executed | The header is optional. Whoever sends it, sends it correctly. Silently dropping it would mean the caller believes their traffic is labeled when it is not. |
+| **present and valid** | written to `agent_declarations`, the event carries it | A declaration, not an identity. |
 
-`attested` je jen tehdy, kdyz je dvojice `client_id x agent_urn`
-v `agent_registrations` (viz `scripts/register_agent.py`). Jinak `declared` —
-zaznamenane, neduveryhodne. Do podepsaneho seznamu `/posture/agents` se dostanou
-**pouze registrovana** URN; deklarace tam nikdy.
+`attested` applies only when the pair `client_id × agent_urn` exists in
+`agent_registrations` — created via the admin API
+(`/v1/admin/agent-registrations`, `gateway_admin` role, every change in the
+config change log) or the break-glass CLI (`scripts/register_agent.py`).
+Otherwise the declaration stays `declared` — recorded, untrusted. Only
+**registered** URNs ever reach the signed `/posture/agents` list;
+declarations never do.
 
-## Kde to NENI a proc: auditni kanonikal
+## Where it is NOT, and why: the audit canonical
 
-`agent_declarations` **nevstupuje do auditniho kanonikalu** (`app/audit/chain.py`).
-Byla to volba, ne opomenuti:
+`agent_declarations` **does not enter the audit canonical**
+(`app/audit/chain.py`). That was a choice, not an omission:
 
-* Kanonikal je **pozicni pole** nad pevnym seznamem poli. Pridani pole = nova verze
-  retezce.
-* `app/audit/service.py` navazuje `prev_hash` jen na zaznamy **teze verze** a
-  dokumentuje to jako zamer: segment nove verze zacina od genesis a hranici drzi
-  **kotva** (`audit_chain_anchors`).
-* Dnes je kotev **nula**. Bump na v3 by tedy (a) poslal 60+ dosud overenych v2
-  zaznamu do kategorie „neoveritelne" (`verify_chain` filtruje na aktualni verzi)
-  a (b) dal novemu segmentu **nedolozitelny zacatek** (`chain_start_provable: false`).
+* The canonical is a **positional field list** over a fixed set of fields.
+  Adding a field = a new chain version.
+* `app/audit/service.py` links `prev_hash` only across records of the
+  **same version**, documented as intent: a new-version segment starts from
+  genesis and the boundary is held by an **anchor** (`audit_chain_anchors`).
+* At the time of the decision there were **zero anchors**. A bump to v3
+  would therefore (a) have moved 60+ already-verified v2 records into
+  "unverifiable" (`verify_chain` filters on the current version) and
+  (b) given the new segment an **unprovable start**
+  (`chain_start_provable: false`).
 
-Za pridani jednoho pole by se tim **zhorsila dolozenost auditu**. Deklaraci proto
-kryje **posture retezec**: `record_hash` posture udalosti se pocita nad projekci
-VCETNE `agent_id`, takze kdo radek v `agent_declarations` pozdeji prepise, zmeni
-hash vsech nasledujicich udalosti a spotrebitel davku odmitne jako rozesly konec
-(`detect_tail_truncation` + `verify_event_chain`). Drzi to test
+Adding one field would have **worsened the provability of the audit**. The
+declaration is therefore covered by the **posture chain** instead: the
+`record_hash` of a posture event is computed over a projection that
+INCLUDES `agent_id`, so whoever later rewrites a row in
+`agent_declarations` changes the hash of every subsequent event and the
+consumer rejects the batch as a diverged tail (`detect_tail_truncation` +
+`verify_event_chain`). Pinned by the test
 `test_deklarace_meni_hash_udalosti`.
 
-**Je to slabsi garance nez auditni kanonikal** — tamper evidence zije u
-spotrebitele (jeho ulozeny `events_tail_hash`), ne v gateway.
+**This is a weaker guarantee than the audit canonical** — the tamper
+evidence lives at the consumer (its stored `events_tail_hash`), not inside
+the gateway.
 
-## Cena silnejsi varianty (kdyby se rozhodlo pro ni)
+## The cost of the stronger variant (if it is ever chosen)
 
-1. `CHAIN_VERSION = 3` a `V3_FIELDS = V2_FIELDS + ("agent_id",)`; `canonical_record`
-   musi vybirat sadu poli **podle verze zaznamu**, ne podle aktualni konstanty.
-2. `verify_chain` musi overovat zaznamy **smisenych verzi** (dnes filtruje
-   `hash_version == CHAIN_VERSION` a vse nizsi pocita jako neoveritelne).
-3. `checkpoint.py` ma tri dotazy s tymz filtrem — stejna uprava.
-4. Rozhodnout hranici: bud **kotva** na posledni v2 hash (pak zustane
-   `chain_start_provable`), nebo navazat v3 na v2 hash a tim zmenit pravidlo
-   „segment per verze" (to je zmena ADR, ne implementace).
-5. Migrace: sloupec `audit_records.agent_id`.
+1. `CHAIN_VERSION = 3` and `V3_FIELDS = V2_FIELDS + ("agent_id",)`;
+   `canonical_record` must select the field set **by the record's version**,
+   not by the current constant.
+2. `verify_chain` must verify **mixed-version** records (today it filters
+   `hash_version == CHAIN_VERSION` and counts everything lower as
+   unverifiable).
+3. `checkpoint.py` has three queries with the same filter — same change.
+4. Decide the boundary: either an **anchor** on the last v2 hash (keeping
+   `chain_start_provable`), or linking v3 onto the v2 hash — which changes
+   the "segment per version" rule (that is an ADR change, not an
+   implementation detail).
+5. Migration: an `audit_records.agent_id` column.
 
-Bod 4 je rozhodnuti, ne prace — proto to tady lezi zapsane misto toho, aby se to
-udelalo mlcky.
+Point 4 is a decision, not work — which is why this is written down here
+instead of having been done silently.

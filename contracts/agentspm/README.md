@@ -1,26 +1,35 @@
-# Vendorovany kontrakt posture feedu (agentspm v0.1)
+# Vendored posture-feed contract (agentspm v0.1)
 
-**Vlastnikem kontraktu je agentspm, ne tenhle repozitar** (ADR-0002). Tady lezi jen
-**pinnutá kopie**, aby bylo cim overit, ze se implementace neposunula proti necemu
-jinemu, nez se testovalo.
+**The contract is owned by agentspm, not by this repository** (ADR-0002).
+What lives here is a **pinned copy**, so the implementation can be verified
+against exactly what was tested — not against whatever the upstream happens
+to say today.
 
-* `v0.1/openapi.yaml` — kopie `agentspm/contracts/gateway/v0.1/openapi.yaml`
-* `v0.1/openapi.yaml.sha256` — pin obsahu; hlida `tests/test_posture_contract.py`
+* `v0.1/openapi.yaml` — copy of `agentspm/contracts/gateway/v0.1/openapi.yaml`
+* `v0.1/openapi.yaml.sha256` — content pin; enforced by `tests/test_posture_contract.py`
+* `v0.1/agentspm.schema.json` (+ `.sha256`) — the authoritative per-kind
+  field schema (the OpenAPI spec pins only the invariant spine)
 
-## Kdyz se kontrakt zmeni
+## When the contract changes
 
-1. Zkopirovat novou verzi z agentspm (vcetne jeho `contracts/CHANGELOG.md`).
-2. Prepsat pin: `sha256sum contracts/agentspm/v0.1/openapi.yaml | awk '{print $1}' > contracts/agentspm/v0.1/openapi.yaml.sha256`
-3. Spustit `./scripts/run-tests.sh tests/test_posture_contract.py` — testy ukazou,
-   co se v implementaci musi dorovnat.
+1. Copy the new version from agentspm (including its `contracts/CHANGELOG.md`).
+2. Rewrite the pin: `sha256sum contracts/agentspm/v0.1/openapi.yaml | awk '{print $1}' > contracts/agentspm/v0.1/openapi.yaml.sha256`
+3. Run `./scripts/run-tests.sh tests/test_posture_contract.py` — the tests
+   show what the implementation has to catch up on.
 
-Pin se **nikdy** neprepisuje proto, aby test zezelenal. Rozpor s kontraktem je nalez.
+The pin is **never** rewritten just to make a test green. A conflict with
+the contract is a finding.
 
-## Priznane odchylky implementace
+## Acknowledged implementation deviations
 
-| Odchylka | Proc | Stav |
+| Deviation | Why | Status |
 |---|---|---|
-| `POSTURE_READER_TOKEN` jako alternativa k OIDC client-credentials | attestovana cesta vyzaduje registraci aplikace v Entra; do te doby by feed nebyl odzkousitelny | dokumentovana, vypnutelna (nenastaveno = vypnuto) |
-| `agents: []` v podepsanem seznamu | registrace `client_id x agent_urn` neexistuje, takze neni co attestovat (ADR-0004) | zamerne; prazdny seznam je pravdive tvrzeni |
-| `agent_id: null` u vsech udalosti | URN agenta deklaruje volajici hlavickou `X-Agent-Id` a gateway ho NIKDY neodvozuje z `client_id` ani `use_case` | zamerne, kontrakt to povoluje |
-| retezec udalosti se pocita pri CTENI | pri dnesnim objemu levnejsi nez sloupec v DB; strop `MAX_EVENTS` je explicitni | pri vetsim objemu patri do zapisove cesty |
+| `POSTURE_READER_TOKEN` as an alternative to OIDC client-credentials | the attested path requires an IdP app registration; without one the feed would be untestable. Every static-token use is logged — bootstrap reads stay visible | documented, off unless set |
+| `agent_id: null` on events from unregistered pairs | the agent URN is declared by the caller via `X-Agent-Id` and the gateway NEVER derives it from `client_id` or `use_case` | deliberate; the contract allows it |
+| event chain computed at READ time | cheaper than a DB column at current volume; the `MAX_EVENTS` cap is explicit | belongs in the write path at larger volume |
+
+Historical note: an earlier deviation — "`agents: []` because the
+`client_id × agent_urn` registration does not exist" — is **resolved**:
+registrations exist (admin API `/v1/admin/agent-registrations` with RBAC
+and config-change audit, plus a break-glass CLI), and registered pairs are
+attested in the signed `/posture/agents` list per ADR-0004.
