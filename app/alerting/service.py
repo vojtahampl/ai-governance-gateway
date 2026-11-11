@@ -144,6 +144,13 @@ async def _fire_alert_impl(event_type: str, payload: dict) -> None:
     fmt = config.get("format", "json")
     raw_auth_header = config.get("auth_header")
 
+    # SIEM sinks (syslog/HEC/...) fire for enabled events independently of the
+    # webhook path below (PoC: pluggable transport layer).
+    if event_type in enabled_events and await _dispatch_to_sinks(
+        event_type, payload, config
+    ):
+        _last_fired[event_type] = now
+
     if not webhook_url:
         _warn_dropped(event_type, "neni nastaveny zadny webhook")
         return
@@ -252,6 +259,30 @@ async def _fire_alert_impl(event_type: str, payload: dict) -> None:
             break  # unexpected error — don't retry
 
 
+async def _dispatch_to_sinks(event_type: str, payload: dict, config: dict) -> bool:
+    """Fan out an enabled event to the configured SIEM sinks (syslog/HEC/...).
+
+    Returns True if at least one sink was configured, so the caller can record
+    the rate-limit window even when no webhook is set. A sink failure is logged
+    (a dropped alert is itself a finding) but never raised, and one sink failing
+    does not stop the others. PoC transport layer: app/alerting/sinks.py.
+    """
+    from app.alerting.sinks import build_sinks
+
+    sinks = build_sinks(config)
+    if not sinks:
+        return False
+    for sink in sinks:
+        try:
+            await sink.deliver(event_type, payload)
+        except Exception as exc:
+            logger.warning(
+                "SIEM sink %s failed for %s: %s",
+                getattr(sink, "name", "?"), event_type, exc,
+            )
+    return True
+
+
 async def _get_alerting_config() -> dict | None:
     """Load alerting config from ConfigStore (cached)."""
     from app.admin_config.config_store import get_config_store
@@ -273,6 +304,7 @@ async def _get_alerting_config() -> dict | None:
                     ("alerting.webhook_urls", "webhook_urls"),
                     ("alerting.format", "format"),
                     ("alerting.auth_header", "auth_header"),
+                    ("alerting.siem_sinks", "siem_sinks"),
                 ]
                 for key, field in keys_fields:
                     result = await db.execute(select(SystemConfig).where(SystemConfig.key == key))
