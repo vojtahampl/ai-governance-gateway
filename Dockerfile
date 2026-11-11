@@ -2,7 +2,7 @@
 ARG APP_VERSION=dev
 # Digest-pinned base (GAP-ISO: a tag alone lets the contents move without a
 # repo change). Dependabot proposes digest bumps; CI image-scan gates them.
-FROM python:3.12-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS builder
+FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS builder
 
 WORKDIR /build
 
@@ -20,7 +20,7 @@ COPY pyproject.toml .
 COPY app ./app
 RUN pip install --no-cache-dir --no-deps .
 # Runtime stage — minimal image with installed packages + source
-FROM python:3.12-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS runtime
+FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS runtime
 
 WORKDIR /app
 
