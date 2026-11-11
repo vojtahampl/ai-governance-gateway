@@ -40,9 +40,13 @@ Azure, or a local Ollama) ARE processors/sub-processors under your own DPAs
 ## Data subject requests
 
 DSAR endpoints (admin, RBAC-gated) cover access, erasure and portability
-over a subject's records. One honest limitation: erasure of audit-chained
-records currently NULLs fields that participate in the record hash, which
-makes those records fail chain verification afterwards — a real
+over a subject's records. **Access** returns the record-level copy GDPR
+art. 15(3) expects: per-category record lists (audit metadata, usage, and
+playground conversations with their content) alongside counts and date
+ranges. Audit hash-chain fields are excluded — they are integrity metadata,
+not the subject's data. One honest limitation remains: **erasure** of
+audit-chained records currently NULLs fields that participate in the record
+hash, which makes those records fail chain verification afterwards — a real
 design-tension between art. 17 and tamper-evidence. The roadmap decision
 (crypto-erasure vs. anchored re-hash) is tracked publicly; until it lands,
 document the trade-off in your own records when you process an erasure.

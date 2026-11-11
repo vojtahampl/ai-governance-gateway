@@ -119,7 +119,8 @@ Every request lands in an append-only, hash-linked audit chain
 (`record_hash` + `prev_hash` over a canonical form), periodically anchored
 by HMAC-signed checkpoints that survive container recreation. Retention
 purges record the boundary hash before deleting, so the start of the chain
-stays provable. `verify` tooling walks the chain end-to-end.
+stays provable. `verify` tooling walks the whole chain end-to-end, in
+keyset-paginated batches (no length cap).
 
 ### Failover
 
@@ -204,7 +205,7 @@ regulatory assessment for you, and does not claim to.
 Every number below is one command away from verification:
 
 ```
-Tests:          832 test functions in 51 files     (grep -rE 'def test_' tests/ | wc -l)
+Tests:          835 test functions in 52 files     (grep -rE '^\s*(async )?def test_' tests/ --include='*.py' | wc -l)
 Migrations:      27 Alembic revisions              (ls migrations/versions/*.py | wc -l)
 Services:         4 core + 3 demo + 1 optional     (docker compose config --services)
 Providers:        4 (OpenAI, Anthropic, Azure OpenAI, Ollama)

@@ -13,8 +13,11 @@ forwards two things per request: the authenticated e-mail
 (`X-Auth-Request-Email`) and the user's JWT (`Authorization: Bearer`).
 The gateway then (1) accepts those headers **only from
 `TRUSTED_PROXY_IPS`** — a /32 in production, (2) verifies the JWT against
-your IdP's JWKS (`SSO_JWKS_URL`, RS256, audience + issuer checked,
-fail-closed), and (3) extracts roles through a **configurable claim path**.
+your IdP's JWKS (`SSO_JWKS_URL`, RS256, audience + issuer checked). A bad **signature or expiry** is rejected with
+401; other token failures (wrong audience, undecodable token, a JWKS
+outage) fall back to the e-mail allow-list rather than failing closed —
+see “Known limits”. It then (3) extracts roles through a **configurable
+claim path**.
 API clients (machines) use gateway-issued HMAC API keys instead and are not
 IdP-coupled at all; the posture feed accepts OIDC client-credentials tokens
 through the same JWKS with a configurable scope claim.
@@ -111,6 +114,14 @@ manager already speaks.
 
 ## Known limits (roadmap, stated out loud)
 
+- **JWT verification is not uniformly fail-closed.** A bad signature or an
+  expired token is rejected (401). A *wrong audience*, an undecodable
+  `id_token`, or a JWKS outage instead falls back to the e-mail allow-list
+  (`GATEWAY_*_EMAILS`): oauth2-proxy does not reliably forward the `id_token`
+  in `auth_request` mode, and failing closed there would lock out the admin
+  UI. The blast radius is bounded — those lists are empty by default, so the
+  fallback grants only the `gateway_user` role. Narrowing these branches
+  (reject on bad audience / JWKS outage) is tracked in ROADMAP.
 - Role identity is keyed by **e-mail**, not by the immutable `oid`/`sub` —
   renaming a UPN breaks role continuity. Planned change; tracked in
   ROADMAP.

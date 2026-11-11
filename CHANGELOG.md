@@ -6,6 +6,44 @@ Release notes are written before the tag, never after.
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-11-11
+
+Final adoption-audit follow-ups: a deployment fix, two capability fixes on
+flagship paths the audit flagged, and documentation corrections. The OpenAI
+API surface is unchanged.
+
+### Fixed
+- Compose (both files) now reference the published, cosign-signed ghcr image
+  (`image: ghcr.io/vojtahampl/ai-governance-gateway:${GATEWAY_VERSION:-…}`)
+  alongside `build:`. Both were previously build-only, so
+  `docker compose pull gateway` was a no-op and the documented upgrade
+  procedure silently left you on the old version.
+- `verify` now walks the **whole** chain in keyset-paginated batches instead
+  of only the first `limit` records (`app/audit/verification.py`); the README
+  “walks it end-to-end” claim holds for any chain length. `limit` is the batch
+  size, not a ceiling.
+- DSAR **access** export now returns the record-level copy GDPR art. 15(3)
+  expects (per-subject audit/usage/conversation records), not only counts and
+  date ranges (`app/api/v1/compliance/dsar.py`). Audit hash-chain fields are
+  excluded as non-personal.
+
+### Changed — docs now match the code
+- `docs/IDENTITY.md`: the JWT path is fail-closed on bad **signature or
+  expiry** (401); a wrong audience, undecodable token, or JWKS outage falls
+  back to the e-mail allow-list (bounded — empty by default → `gateway_user`
+  only). The blanket “fail-closed” claim is corrected and the fallback is
+  documented under “Known limits”.
+- README: the displayed test-count command is now anchored so it reports the
+  same number the stats line claims; stats refreshed to 835 functions / 52
+  files.
+
+### Added
+- `.env.example`: `GATEWAY_VERSION` to pin or override the image tag.
+- Tests for the two capability fixes: chain verification across batch
+  boundaries (incl. tamper detected in a later batch) and the record-level
+  DSAR export (DSAR paths were previously untested — GAP-GDPR-06).
+
+
 ## [2.2.0] - 2026-11-11
 
 First public release. The 2.2 line reflects the internal version history

@@ -899,3 +899,83 @@ class TestCheckpointComparison(unittest.IsolatedAsyncioTestCase):
             state = await compare_with_chain(db, forged)
         self.assertFalse(state["agrees"])
         self.assertIn("signature does not verify", state["message"])
+
+
+class _BatchingDB:
+    """Serves a hashed v2 chain in keyset-ordered chunks so verify_chain's
+    pagination is actually exercised: proves the walk is not capped at one
+    batch. Anchor/count queries answer empty/zero; the records query returns
+    the next chunk and advances an internal cursor."""
+
+    def __init__(self, records, chunk):
+        self._records = records
+        self._chunk = chunk
+        self._offset = 0
+
+    async def execute(self, statement, params=None):
+        sql = str(statement)
+
+        class _R:
+            def __init__(self, rows=None, scalar=None):
+                self._rows = rows or []
+                self._scalar = scalar
+
+            def scalars(self):
+                return self
+
+            def all(self):
+                return self._rows
+
+            def scalar_one(self):
+                return self._scalar
+
+            def scalar_one_or_none(self):
+                return self._rows[-1] if self._rows else None
+
+        if "audit_chain_anchors" in sql:
+            return _R(rows=[])
+        if "count(" in sql.lower():
+            return _R(scalar=0)
+        batch = self._records[self._offset:self._offset + self._chunk]
+        self._offset += len(batch)
+        return _R(rows=batch)
+
+
+class TestVerifyBatching(unittest.IsolatedAsyncioTestCase):
+    async def test_verify_walks_whole_chain_in_batches(self):
+        """A chain longer than one batch is verified end-to-end, not capped at
+        `limit` records (final-audit cluster 9)."""
+        from unittest.mock import AsyncMock
+
+        from app.audit import verification
+
+        records = _chained(25)  # longer than the batch below
+        db = _BatchingDB(records, chunk=5)
+        with patch(
+            "app.audit.verification._external_anchor_state",
+            AsyncMock(return_value={"anchored": False, "message": "disabled"}),
+        ):
+            result = await verification.verify_chain(db, KEY, limit=5)
+
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["records_checked"], 25)  # all 25, not 5
+        self.assertFalse(result["has_more"])
+
+    async def test_verify_detects_tamper_in_a_later_batch(self):
+        """Tamper beyond the first batch is still caught (cursor carries the
+        linkage across batch boundaries)."""
+        from unittest.mock import AsyncMock
+
+        from app.audit import verification
+
+        records = _chained(25)
+        records[17].record_hash = "deadbeef" * 8  # corrupt a record in batch 4
+        db = _BatchingDB(records, chunk=5)
+        with patch(
+            "app.audit.verification._external_anchor_state",
+            AsyncMock(return_value={"anchored": False, "message": "disabled"}),
+        ):
+            result = await verification.verify_chain(db, KEY, limit=5)
+
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["first_tampered_id"], str(records[17].id))

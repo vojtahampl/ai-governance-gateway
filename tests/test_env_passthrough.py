@@ -109,6 +109,10 @@ class TestGatewayEnvPassthrough(unittest.TestCase):
             "ADMIN_UI_KEY", "DB_PASSWORD", "REDIS_PASSWORD", "DATABASE_URL", "REDIS_URL",
             "ENVIRONMENT", "LOG_LEVEL",
             "BACKUP_AGE_RECIPIENT", "BACKUP_OFFSITE_TARGET",
+            # Compose-level interpolace, ne app-env: vybira tag v `image:`
+            # (gateway sluzba), do kontejneru se nepredava a zadnou
+            # bezpecnostni kontrolu nevypina.
+            "GATEWAY_VERSION",
         }
         # OAUTH2_PROXY_* jde do sluzby oauth2-proxy, vsechno ostatni do gateway.
         # Stejna trida chyby jako SSO_ISSUER z 27. 10.: nastavene v .env,

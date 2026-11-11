@@ -4,6 +4,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import Response
@@ -18,6 +19,29 @@ from app.usage.models import LlmUsageRecord
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/admin/compliance", tags=["admin-compliance"])
+
+# Audit fields that are tamper-evidence metadata, not the subject's personal
+# data — excluded from the Art. 15(3) record copy.
+_AUDIT_INTEGRITY_FIELDS = frozenset({"record_hash", "prev_hash", "hash_version"})
+
+
+def _row_to_dict(row, exclude: frozenset = frozenset()) -> dict:
+    """Serialize an ORM row to a JSON-safe dict — the record-level copy GDPR
+    Art. 15(3) requires, not merely a count. `exclude` drops columns that are
+    not the subject's data."""
+    out: dict = {}
+    for col in row.__table__.columns:
+        if col.name in exclude:
+            continue
+        value = getattr(row, col.name)
+        if isinstance(value, uuid.UUID):
+            value = str(value)
+        elif isinstance(value, datetime):
+            value = value.isoformat()
+        elif isinstance(value, Decimal):
+            value = str(value)
+        out[col.name] = value
+    return out
 
 
 @router.get("/dsar/{client_id}")
@@ -60,6 +84,7 @@ async def dsar_export(
         "exported_by": operator.email,
         "audit_records": {
             "count": len(audit_rows),
+            "records": [_row_to_dict(r, exclude=_AUDIT_INTEGRITY_FIELDS) for r in audit_rows],
             "date_range": {
                 "earliest": min(audit_dates).isoformat() if audit_dates else None,
                 "latest": max(audit_dates).isoformat() if audit_dates else None,
@@ -67,6 +92,7 @@ async def dsar_export(
         },
         "usage_records": {
             "count": len(usage_rows),
+            "records": [_row_to_dict(r) for r in usage_rows],
             "date_range": {
                 "earliest": min(usage_dates).isoformat() if usage_dates else None,
                 "latest": max(usage_dates).isoformat() if usage_dates else None,
@@ -74,6 +100,7 @@ async def dsar_export(
         },
         "conversations": {
             "count": len(conv_rows),
+            "records": [_row_to_dict(r) for r in conv_rows],
             "note": "Playground chat history — contains full prompt and response content. Linked via user_email.",
             "date_range": {
                 "earliest": min(conv_dates).isoformat() if conv_dates else None,
@@ -134,6 +161,7 @@ async def dsar_export_by_email(
         "exported_by": operator.email,
         "audit_records": {
             "count": len(audit_rows),
+            "records": [_row_to_dict(r, exclude=_AUDIT_INTEGRITY_FIELDS) for r in audit_rows],
             "date_range": {
                 "earliest": min(audit_dates).isoformat() if audit_dates else None,
                 "latest": max(audit_dates).isoformat() if audit_dates else None,
@@ -141,6 +169,7 @@ async def dsar_export_by_email(
         },
         "usage_records": {
             "count": len(usage_rows),
+            "records": [_row_to_dict(r) for r in usage_rows],
             "date_range": {
                 "earliest": min(usage_dates).isoformat() if usage_dates else None,
                 "latest": max(usage_dates).isoformat() if usage_dates else None,
@@ -148,6 +177,7 @@ async def dsar_export_by_email(
         },
         "conversations": {
             "count": len(conv_rows),
+            "records": [_row_to_dict(r) for r in conv_rows],
             "note": "Playground chat history — contains full prompt and response content",
             "date_range": {
                 "earliest": min(conv_dates).isoformat() if conv_dates else None,

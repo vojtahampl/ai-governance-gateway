@@ -7,7 +7,7 @@ tamper evidence nefungovala a nikdo si toho nevsiml (nalez 1.7).
 """
 import logging
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.anchors import verify_anchor_chain
@@ -189,15 +189,71 @@ async def verify_chain(
         .where(func.coalesce(AuditRecord.hash_version, 1) < CHAIN_VERSION)
     )).scalar_one()
 
-    rows = (await db.execute(
-        select(AuditRecord)
-        .where(AuditRecord.record_hash.is_not(None))
-        .where(AuditRecord.hash_version == CHAIN_VERSION)
-        .order_by(AuditRecord.timestamp.asc(), AuditRecord.id.asc())
-        .limit(limit)
-    )).scalars().all()
+    # Cely retezec se overuje po davkach velikosti `limit` (keyset podle
+    # (timestamp, id)), ne jen prvnich `limit` zaznamu: expected_prev se nese
+    # pres hranice davek, takze kontrola linkovani zustava end-to-end i pro
+    # retezce delsi nez jedna davka. `limit` je velikost davky, ne strop.
+    batch_size = max(1, limit)
+    cursor = None  # (timestamp, id) posledniho overeneho zaznamu
+    expected_prev = None
+    chain_start_provable = None
+    checked = 0
+    saw_any = False
+    while True:
+        query = (
+            select(AuditRecord)
+            .where(AuditRecord.record_hash.is_not(None))
+            .where(AuditRecord.hash_version == CHAIN_VERSION)
+            .order_by(AuditRecord.timestamp.asc(), AuditRecord.id.asc())
+            .limit(batch_size)
+        )
+        if cursor is not None:
+            cur_ts, cur_id = cursor
+            query = query.where(
+                or_(
+                    AuditRecord.timestamp > cur_ts,
+                    and_(AuditRecord.timestamp == cur_ts, AuditRecord.id > cur_id),
+                )
+            )
+        rows = (await db.execute(query)).scalars().all()
+        if not rows:
+            break
+        if not saw_any:
+            saw_any = True
+            # Zacatek retezce: genesis/hranice z kotvy, jinak prev prvniho zaznamu.
+            expected_prev = anchor_state.get("expected_start")
+            chain_start_provable = expected_prev is not None
+            if not chain_start_provable:
+                expected_prev = rows[0].prev_hash
+        for row in rows:
+            if row.prev_hash != expected_prev:
+                return {
+                    "valid": False,
+                    "verifiable": True,
+                    "records_checked": checked,
+                    "first_tampered_id": str(row.id),
+                    "anchor_chain": anchor_state,
+                    "message": (
+                        f"Chain broken at record {row.id}: expected prev_hash "
+                        f"{(expected_prev or 'NULL')[:16]}..., got {(row.prev_hash or 'NULL')[:16]}..."
+                    ),
+                }
+            if not chain_matches(hmac_key, canonical_record(row, row.prev_hash or ""), row.record_hash):
+                return {
+                    "valid": False,
+                    "verifiable": True,
+                    "records_checked": checked,
+                    "first_tampered_id": str(row.id),
+                    "anchor_chain": anchor_state,
+                    "message": f"HMAC mismatch at record {row.id}",
+                }
+            expected_prev = row.record_hash or ""
+            checked += 1
+        cursor = (rows[-1].timestamp, rows[-1].id)
+        if len(rows) < batch_size:
+            break
 
-    if not rows:
+    if not saw_any:
         # Prazdny retezec drive vracel "valid": True. Nic overeno != v poradku.
         return {
             "valid": None,
@@ -208,39 +264,6 @@ async def verify_chain(
             "anchor_chain": anchor_state,
             "message": f"No records hashed with chain v{CHAIN_VERSION} found — nothing was verified",
         }
-
-    # Zacatek retezce: bud genesis, nebo hranice z posledni kotvy. Kdyz kotva
-    # existuje ale hranici nenese, zacatek dolozit nelze a rika se to natvrdo.
-    expected_prev = anchor_state.get("expected_start")
-    chain_start_provable = expected_prev is not None
-    if not chain_start_provable:
-        expected_prev = rows[0].prev_hash
-
-    checked = 0
-    for row in rows:
-        if row.prev_hash != expected_prev:
-            return {
-                "valid": False,
-                "verifiable": True,
-                "records_checked": checked,
-                "first_tampered_id": str(row.id),
-                "anchor_chain": anchor_state,
-                "message": (
-                    f"Chain broken at record {row.id}: expected prev_hash "
-                    f"{(expected_prev or 'NULL')[:16]}..., got {(row.prev_hash or 'NULL')[:16]}..."
-                ),
-            }
-        if not chain_matches(hmac_key, canonical_record(row, row.prev_hash or ""), row.record_hash):
-            return {
-                "valid": False,
-                "verifiable": True,
-                "records_checked": checked,
-                "first_tampered_id": str(row.id),
-                "anchor_chain": anchor_state,
-                "message": f"HMAC mismatch at record {row.id}",
-            }
-        expected_prev = row.record_hash or ""
-        checked += 1
 
     # "valid" se vztahuje jen k retezci zaznamu verze v2. Zaznamy bez hashe nebo
     # s hashem v1 retezec NEPOKRYVAJI — vykazuji se zvlast, aby je nikdo neprecetl
@@ -303,7 +326,7 @@ async def verify_chain(
         "chain_start_provable": chain_start_provable,
         "anchor_chain": anchor_state,
         "message": f"All {checked} records hashed with chain v{CHAIN_VERSION} verified",
-        "has_more": len(rows) == limit,
+        "has_more": False,  # cely retezec overen po davkach
     }
     if gaps:
         result["coverage_gap"] = True

@@ -345,7 +345,11 @@ async def get_failover_drills(
 
 @router.get("/verify-hash-chain")
 async def verify_hash_chain(
-    limit: int = Query(default=10000, ge=1, le=100000),
+    limit: int = Query(
+        default=10000, ge=1, le=100000,
+        description="Batch size for the chain walk, not a ceiling — the whole "
+                    "chain is verified in keyset-paginated batches of this size.",
+    ),
     operator: SSOUser = Depends(require_role("gateway_admin")),
     db: AsyncSession = Depends(get_db),
 ):
