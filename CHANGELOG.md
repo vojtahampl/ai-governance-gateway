@@ -6,6 +6,35 @@ Release notes are written before the tag, never after.
 
 ## [Unreleased]
 
+## [2.2.4] - 2026-11-28
+
+HIGH and medium fixes from a second, independent clean-room audit (2G*).
+
+### Security
+- **2G1 (HIGH): operator containment now halts every path.** `halted` only
+  gated `/v1/chat/completions`; the SSO chat (`/v1/admin/proxy/chat`) and the
+  MCP proxy kept reaching providers / MCP servers. A shared
+  `containment.enforce()` is called by all three paths, and a global handler
+  returns `503 service_contained` everywhere. SSO/MCP blocks are audited.
+- **2G3: the SSRF guard blocks IPv4-mapped IPv6, 6to4 and NAT64** (e.g.
+  `::ffff:127.0.0.1`, `::ffff:169.254.169.254`) and rejects any non-global,
+  multicast or reserved address via `not is_global` instead of an enumerated
+  blocklist that missed 224.0.0.0/4 and 240.0.0.0/4.
+- **2G4: an MCP tool RESULT that trips the injection scanner is blocked**, not
+  just audited — the output is the indirect prompt-injection channel, so the
+  same policy that gates the input gates the output.
+
+### Fixed
+- **2G2: the DSAR erasure response no longer misstates its effect** (it NULLs
+  HMAC-covered columns, so `verify-hash-chain` reports a mismatch at each erased
+  record; the note now says so plainly — expected, not tampering, chain linkage
+  preserved), and by-email erasure matches case-insensitively.
+
+### Known / deferred
+- **Crypto-shredding (canonical v3)** stays deferred, and with it teaching
+  `verify-hash-chain` to skip authenticated-erased records and continue so a
+  DSAR no longer blinds verification to later tampering.
+
 ## [2.2.3] - 2026-11-28
 
 Security and hardening fixes from an independent audit (G-series findings).

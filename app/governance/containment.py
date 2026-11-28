@@ -103,6 +103,20 @@ async def current_state(db) -> ContainmentState:
     return _last_known
 
 
+async def enforce(db, client_id: str | None) -> None:
+    """Jedno misto, kterym MUSI projit kazda cesta k poskytovateli / MCP serveru
+    (API chat, SSO chat, MCP proxy). Nacte stav a vyhodi `ContainmentError`,
+    kdyz pozadavek v aktualnim rezimu neprojde.
+
+    Audit 2G1: kontrola zila jen v `app/api/v1/chat.py`, takze `halted` zastavil
+    jen `/v1/chat/completions` — SSO chat i MCP proxy bezely dal. `halted` musi
+    znamenat, ze NEPROJDE zadny provozni pozadavek.
+    """
+    state = await current_state(db)
+    if state.is_active:
+        check(state, client_id)
+
+
 def check(state: ContainmentState, client_id: str | None) -> None:
     """Vyhodi `ContainmentError`, kdyz pozadavek v aktualnim rezimu neprojde."""
     from app.exceptions import ContainmentError

@@ -133,3 +133,22 @@ async def test_validate_url_runtime_returns_validated_ip():
 
     ip = await validate_url_runtime("https://8.8.8.8/mcp")
     assert ip == "8.8.8.8"
+
+
+@pytest.mark.parametrize("ip, description", [
+    ("::ffff:127.0.0.1", "IPv4-mapped loopback"),
+    ("::ffff:169.254.169.254", "IPv4-mapped cloud metadata"),
+    ("::ffff:10.0.0.5", "IPv4-mapped private"),
+    ("2002:7f00:1::", "6to4 wrapping 127.0.0.1"),
+    ("64:ff9b::7f00:1", "NAT64 wrapping 127.0.0.1"),
+    ("224.0.0.1", "multicast 224/4"),
+    ("240.0.0.1", "reserved 240/4"),
+])
+def test_2g3_mapped_and_reserved_addresses_blocked(ip, description):
+    """Audit 2G3: an embedded or reserved address must not slip past the SSRF
+    guard; `not is_global` + unwrapping catches the forms the old blocklist missed."""
+    assert _is_private_ip(ip) is True, f"{ip} ({description}) must be blocked"
+
+
+def test_2g3_public_ipv6_still_allowed():
+    assert _is_private_ip("2606:4700:4700::1111") is False  # public Cloudflare DNS

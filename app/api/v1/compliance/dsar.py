@@ -280,7 +280,13 @@ async def dsar_erasure(
         "audit_records_anonymized": audit_count,
         "usage_records_anonymized": usage_count,
         "conversations_deleted": conv_count,
-        "note": "PII fields set to NULL. Conversation rows deleted (contain full content). Audit rows preserved for trail integrity.",
+        "note": (
+            "Content-bearing PII columns set to NULL; conversation rows deleted. "
+            "Those columns are HMAC-covered, so `verify-hash-chain` will report a "
+            "mismatch at each erased audit record until crypto-shredding (canonical "
+            "v3) lands — this is expected, not tampering; the chain linkage "
+            "(prev_hash/record_hash) is preserved. (audit 2G2)"
+        ),
     }
 
 
@@ -292,15 +298,21 @@ async def dsar_erasure_by_email(
     db: AsyncSession = Depends(get_db),
 ):
     """Anonymize all PII for a user by email (GDPR Art. 17). Use ?confirm=true to execute."""
-    # Count what would be affected
+    # Count what would be affected. Match case-insensitively (audit 2G2): an
+    # IdP may present `Jan.Novak@…` while rows carry `jan.novak@…`, and an exact
+    # match would silently erase nothing and report 0.
+    email_l = email.lower()
     audit_count = (await db.execute(
-        select(func.count()).select_from(AuditRecord).where(AuditRecord.user_email == email)
+        select(func.count()).select_from(AuditRecord)
+        .where(func.lower(AuditRecord.user_email) == email_l)
     )).scalar() or 0
     usage_count = (await db.execute(
-        select(func.count()).select_from(LlmUsageRecord).where(LlmUsageRecord.user_email == email)
+        select(func.count()).select_from(LlmUsageRecord)
+        .where(func.lower(LlmUsageRecord.user_email) == email_l)
     )).scalar() or 0
     conv_count = (await db.execute(
-        select(func.count()).select_from(Conversation).where(Conversation.user_email == email)
+        select(func.count()).select_from(Conversation)
+        .where(func.lower(Conversation.user_email) == email_l)
     )).scalar() or 0
 
     if not confirm:
@@ -313,19 +325,19 @@ async def dsar_erasure_by_email(
             "message": "Add ?confirm=true to execute erasure. This action is irreversible.",
         }
 
-    # Execute erasure
+    # Execute erasure (case-insensitive, matching the counts above — audit 2G2)
     await db.execute(
-        update(AuditRecord).where(AuditRecord.user_email == email)
+        update(AuditRecord).where(func.lower(AuditRecord.user_email) == email_l)
         .values(user_email=None, key_prefix=None, client_request_id=None,
                 use_case=None, security_pattern_ids=None, data_region=None)
     )
     await db.execute(
-        update(LlmUsageRecord).where(LlmUsageRecord.user_email == email)
+        update(LlmUsageRecord).where(func.lower(LlmUsageRecord.user_email) == email_l)
         .values(user_email=None, user_name=None)
     )
     # Delete conversations (contain full content — anonymization insufficient)
     await db.execute(
-        delete(Conversation).where(Conversation.user_email == email)
+        delete(Conversation).where(func.lower(Conversation.user_email) == email_l)
     )
     await db.commit()
 
@@ -343,7 +355,13 @@ async def dsar_erasure_by_email(
         "audit_records_anonymized": audit_count,
         "usage_records_anonymized": usage_count,
         "conversations_deleted": conv_count,
-        "note": "PII fields set to NULL. Conversation rows deleted (contain full content). Audit rows preserved for trail integrity.",
+        "note": (
+            "Content-bearing PII columns set to NULL; conversation rows deleted. "
+            "Those columns are HMAC-covered, so `verify-hash-chain` will report a "
+            "mismatch at each erased audit record until crypto-shredding (canonical "
+            "v3) lands — this is expected, not tampering; the chain linkage "
+            "(prev_hash/record_hash) is preserved. (audit 2G2)"
+        ),
     }
 
 

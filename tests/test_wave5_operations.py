@@ -14,7 +14,7 @@ Stdlib only.
 import json
 import logging
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from app.exceptions import AuthorizationError, ContainmentError, GatewayError
 from app.governance import containment
@@ -152,6 +152,19 @@ class TestContainmentLoading(unittest.IsolatedAsyncioTestCase):
     async def test_missing_config_defaults_to_normal(self):
         state = await containment._load(self._DB({}))
         self.assertEqual(state.mode, containment.MODE_NORMAL)
+
+    async def test_enforce_raises_when_halted(self):
+        """Audit 2G1: the shared enforce() is the one choke point every path
+        (API chat, SSO chat, MCP proxy) calls — halted must raise."""
+        halted = containment.ContainmentState(containment.MODE_HALTED, reason="incident")
+        with patch.object(containment, "current_state", AsyncMock(return_value=halted)):
+            with self.assertRaises(ContainmentError):
+                await containment.enforce(db=object(), client_id="client-1")
+
+    async def test_enforce_passes_when_normal(self):
+        normal = containment.ContainmentState()
+        with patch.object(containment, "current_state", AsyncMock(return_value=normal)):
+            await containment.enforce(db=object(), client_id="client-1")  # no raise
 
     async def test_read_failure_keeps_last_known_state(self):
         """Vypadek databaze nesmi tise zrusit aktivni containment."""

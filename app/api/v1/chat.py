@@ -569,9 +569,7 @@ async def chat_completions(
         # dosud nebyl zadny krok.
         from app.governance import containment as _containment
 
-        _containment_state = await _containment.current_state(db)
-        if _containment_state.is_active:
-            _containment.check(_containment_state, str(client.id))
+        await _containment.enforce(db, str(client.id))
 
         await check_and_increment_rpm(str(client.id), client.policy.rate_limit_tier)
         # Rezervace, ne jen kontrola: drive se rozpocet pred volanim jen cetl a

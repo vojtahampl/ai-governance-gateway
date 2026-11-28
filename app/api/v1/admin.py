@@ -24,7 +24,12 @@ from app.auth.sso import SSOUser, require_role
 from app.config.model_registry import MODEL_REGISTRY, get_model_config
 from app.config.settings import get_settings
 from app.database import get_db
-from app.exceptions import ProviderError, ProviderUnavailableError, RateLimitError
+from app.exceptions import (
+    ContainmentError,
+    ProviderError,
+    ProviderUnavailableError,
+    RateLimitError,
+)
 from app.observability.health_cache import invalidate_health_cache
 from app.rate_limiter.service import (
     check_and_increment_rpm,
@@ -292,6 +297,11 @@ async def proxy_chat(
             temperature=temperature, conversation_id=conversation_id, stream=stream,
             files=files, user=_user, db=db,
         )
+    except ContainmentError:
+        # Containment block is auditable on this path too (audit 2G1); the 503
+        # itself is shaped by the global ContainmentError handler.
+        await _audit("admin_service_contained", 503)
+        raise
     except HTTPException as exc:
         # Odmitnuty pozadavek je taky udalost, kterou ma audit zaznamenat. Drive
         # neexistoval zadny zaznam ani o uspechu, nato o odmitnuti.
@@ -308,6 +318,12 @@ async def _proxy_chat_inner(
     stream: str, files: list, user, db: AsyncSession,
 ):
     _user = user
+    # Containment applies to the SSO chat too (audit 2G1): `halted` must stop
+    # this path, not only /v1/chat/completions. SSO users are not allow-listed
+    # clients, so restricted mode blocks them as well.
+    from app.governance import containment as _containment
+
+    await _containment.enforce(db, None)
     raw_messages = json.loads(messages) if isinstance(messages, str) else messages
 
     # Validate inputs

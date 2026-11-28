@@ -37,6 +37,7 @@ from app.api.v1 import (
     posture,
 )
 from app.config.settings import get_settings
+from app.exceptions import ContainmentError
 from app.mcp.proxy import router as mcp_proxy_router
 from app.observability.logging import configure_logging
 from app.observability.metrics import setup_metrics
@@ -473,6 +474,22 @@ def create_app() -> FastAPI:
             return RedirectResponse(url=f"/admin{hash_fragment}")
         html = Path("app/static/admin/index.html").read_text()
         return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
+
+    # Containment is a distinct, non-error state (valid client, operator-limited
+    # service) and must surface as 503 service_contained on EVERY path, not 500
+    # via the catch-all (audit 2G1).
+    @app.exception_handler(ContainmentError)
+    async def containment_exception_handler(request: Request, exc: ContainmentError):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {
+                    "code": "service_contained",
+                    "message": str(exc),
+                    "reason": exc.reason,
+                }
+            },
+        )
 
     # Global exception handler
     @app.exception_handler(Exception)
