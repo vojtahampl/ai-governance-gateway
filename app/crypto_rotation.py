@@ -1,6 +1,19 @@
 """
-Config encryption key rotation — re-encrypts all sensitive values in system_config.
-Triggered via admin endpoint or management command.
+Config encryption key rotation for Fernet-encrypted values in `system_config`.
+
+Triggered via the admin endpoint `POST /v1/compliance/rotate-encryption-key`.
+
+WHAT IT ROTATES — exactly the keys in `_SENSITIVE_KEYS`:
+* `alerting.auth_header` — webhook auth header for alerting
+* `siem.auth_token` — bearer token for the SIEM forwarder
+
+WHAT IT DOES **NOT** ROTATE: `client_provider_credentials.encrypted_secret`
+(per-client provider API keys, encrypted with the same CONFIG_ENCRYPTION_KEY
+via app/crypto.py). After changing CONFIG_ENCRYPTION_KEY those credentials
+fail LOUDLY with `CredentialError` (app/adapters/credentials.py) and must be
+re-saved through the admin API. This is a documented limitation, not an
+oversight — do not read "rotation succeeded" as "every encrypted value in
+the database now uses the new key".
 """
 import logging
 
@@ -13,13 +26,20 @@ from app.admin_config.models import SystemConfig
 logger = logging.getLogger(__name__)
 
 _ENC_PREFIX = "enc:"
-_SENSITIVE_KEYS = {"alerting.auth_header"}
+#: Fernet-encrypted `system_config` keys this rotation covers. Both values
+#: use the same `enc:` + Fernet mechanism (app/crypto.py). Keep in sync with
+#: the module docstring and the endpoint docstring in
+#: app/api/v1/compliance/operations.py.
+_SENSITIVE_KEYS = {"alerting.auth_header", "siem.auth_token"}
 
 
 async def rotate_encryption_key(
     db: AsyncSession, old_key: str, new_key: str
 ) -> dict:
-    """Re-encrypt all sensitive config values from old_key to new_key."""
+    """Re-encrypt the `_SENSITIVE_KEYS` system_config values from old_key to new_key.
+
+    Does NOT touch `client_provider_credentials` — see the module docstring.
+    """
     try:
         old_fernet = Fernet(old_key.encode())
     except Exception:

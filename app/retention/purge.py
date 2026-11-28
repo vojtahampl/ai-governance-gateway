@@ -120,6 +120,7 @@ async def _run_purge_cycle() -> None:
 
             if table == "audit_records" and total_deleted:
                 await _anchor_purged_audit_segment(db, boundary, total_deleted)
+                await _bump_posture_chain_epoch(db, total_deleted)
             if total_deleted:
                 await _write_purge_log(db, table, total_deleted, retention_days, duration_ms)
 
@@ -128,6 +129,40 @@ async def _run_purge_cycle() -> None:
         "data_purge_completed",
         {"tables": results, "duration_ms": total_duration_ms},
     )
+
+
+async def _bump_posture_chain_epoch(db, records_removed: int) -> None:
+    """Zvedne epochu posture retezce (`X-Posture-Chain-Epoch`).
+
+    Posture events se hashuji pri cteni od genesis pres prezivsi radky —
+    po prorezu se VSECHNY record_hashe zmeni a konzument s ulozenym stavem
+    by to po pravu cetl jako prepsanou historii. Epocha mu rika, ze slo
+    o legitimni retenci: na zmenu re-ankoruje misto trvaleho odmitani.
+    """
+    from sqlalchemy import text
+
+    try:
+        await db.execute(
+            text(
+                "insert into system_config (key, value) "
+                "values (:k, to_jsonb(cast('1' as text))) "
+                "on conflict (key) do update set value = "
+                "to_jsonb(cast(cast(trim(both '\"' from system_config.value::text) "
+                "as integer) + 1 as text))"
+            ),
+            {"k": "posture.chain_epoch"},
+        )
+        await db.commit()
+        logger.info("Posture chain epoch bumped", records_removed=records_removed)
+    except Exception:
+        await db.rollback()
+        logging.getLogger(__name__).critical(
+            "POSTURE CHAIN EPOCH BUMP FAILED after purging %d audit records — "
+            "posture consumers with stored state will read the rebuilt chain "
+            "as tampering",
+            records_removed,
+            exc_info=True,
+        )
 
 
 async def _anchor_purged_audit_segment(db, boundary, records_removed: int) -> None:

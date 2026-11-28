@@ -371,7 +371,14 @@ async def rotate_encryption_key_endpoint(
     operator: SSOUser = Depends(require_role("gateway_admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    """Rotate CONFIG_ENCRYPTION_KEY — re-encrypts all sensitive config values."""
+    """Rotate CONFIG_ENCRYPTION_KEY for Fernet-encrypted `system_config` values.
+
+    Re-encrypts exactly `alerting.auth_header` and `siem.auth_token`
+    (see `app.crypto_rotation._SENSITIVE_KEYS`). It does NOT re-encrypt
+    `client_provider_credentials.encrypted_secret`: after the env key
+    changes, those credentials fail loudly with `CredentialError` and must
+    be re-saved via the admin API.
+    """
     from app.crypto_rotation import rotate_encryption_key
     result = await rotate_encryption_key(db, body.old_key, body.new_key)
     logger.info("Encryption key rotation", extra={"admin": operator.email, "result": result})

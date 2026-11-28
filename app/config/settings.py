@@ -14,7 +14,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _FILE_LOADABLE_SECRETS = (
     "SECRET_KEY",
     "CONFIG_ENCRYPTION_KEY",
-    "ADMIN_JWT_SECRET",
     "AUDIT_HMAC_KEY",
     "AUDIT_CHECKPOINT_KEY",
     "METRICS_TOKEN",
@@ -79,8 +78,7 @@ class Settings(BaseSettings):
     # Ollama local provider
     ollama_base_url: str = "http://localhost:11434"
 
-    # Admin UI (SSO via oauth2-proxy + Entra ID — no local credentials)
-    admin_ui_key: str | None = None
+    # Admin UI auth: SSO via oauth2-proxy + OIDC IdP — no local credentials.
     # Optional metrics endpoint bearer token — if set, /metrics requires Authorization: Bearer <token>
     metrics_token: str | None = None
 

@@ -31,9 +31,6 @@ services:
       - SECRET_KEY=${SECRET_KEY:?required - generate a 64-char hex secret, see .env.example}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - ADMIN_UI_USERNAME=${ADMIN_UI_USERNAME:-admin}
-      - ADMIN_UI_PASSWORD_HASH=${ADMIN_UI_PASSWORD_HASH}
-      - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET:?must differ from SECRET_KEY}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS}
       # POVINNE. Endpoint /metrics je publikovany mimo identitni proxy, takze jeho
       # autentizace stoji vyhradne na tomto tokenu. Od nasazeni fail-closed guardu

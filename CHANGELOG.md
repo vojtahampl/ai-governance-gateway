@@ -6,6 +6,54 @@ Release notes are written before the tag, never after.
 
 ## [Unreleased]
 
+## [2.2.2] - 2026-11-28
+
+Gateway-integration fixes from the 2026-11-28 audit. The posture feeds move
+to agentspm contract **0.2.0** (backwards-compatible optional additions).
+
+### Added
+- Posture events carry `attested` (contract 0.2.0): true only when the
+  declaring client held a registration for the exact client-and-URN pair at
+  declaration time. `agent_id` alone is a caller claim; consumers gate trust
+  on `attested`.
+- `GET /posture/events` emits `X-Posture-Chain-Epoch` (a per-database
+  instance nonce + projection version + a counter bumped on each
+  `audit_records` retention purge) and `X-Posture-Events-Truncated`. A
+  consumer re-anchors on an epoch change instead of reading the rebuilt chain
+  as tampering forever, and sees a truncated feed as degraded, not healthy.
+
+### Fixed
+- Admin read-audit actually writes now: the `config_change_log` INSERT bound
+  a Python dict to a JSONB column, so every write raised under asyncpg and
+  the exception was swallowed at DEBUG — the table had zero `admin_read` rows
+  in production. The payload is JSON-serialised and the failure logs at
+  WARNING (verified against the live database).
+- Event `tool_id` derives from the MCP server **name**, matching the
+  inventory, so events and inventory join on the same Tool URN.
+- Inventory `ETag` is computed over content with timestamps stripped, so a
+  matching `If-None-Match` yields 304 on a live instance (previously the
+  per-request `collected_at` changed the ETag every second).
+- `rotate-encryption-key` now also rotates `siem.auth_token`, and its
+  docstrings state exactly which secrets it rotates and that per-client
+  provider credentials are intentionally out of scope.
+- `opentelemetry-api` 1.45.1 → 1.45.2 (CVE-2026-126360).
+- Container base image restored to a consistent, digest-pinned
+  `python:3.12-slim` (debian 13.8). The image previously pinned a
+  `python:3.15-slim` base while the multi-stage copy still referenced
+  `python3.12` site-packages paths, so the image could not build; the fresh
+  3.12 digest also clears a fixed `apt` advisory.
+
+### Removed
+- Dead admin-auth configuration: `ADMIN_JWT_SECRET`, `ADMIN_UI_USERNAME`,
+  `ADMIN_UI_PASSWORD_HASH` (no code ever read them; admin surfaces are
+  protected by the SSO trusted-proxy path) and `scripts/hash_admin_password.py`.
+
+### Changed
+- README describes the posture feeds precisely: ETag-protected inventory, a
+  hash-chained event stream (continuity integrity, not a signature), and the
+  JWS-signed approved-agents list; "HMAC-signed" checkpoints reworded to
+  "HMAC-chained" (a MAC, not a signature).
+
 ## [2.2.1] - 2026-11-11
 
 Final adoption-audit follow-ups: a deployment fix, two capability fixes on

@@ -102,7 +102,7 @@ docker-secrets / Vault-agent pattern: the value lives in a tmpfs file, not
 in `docker inspect` output. An explicit `NAME` always wins over the file
 pointer, and a dangling pointer fails the boot loudly — a missing secret is
 a deployment error, not something to discover three layers later. Covered:
-`SECRET_KEY`, `CONFIG_ENCRYPTION_KEY`, `ADMIN_JWT_SECRET`,
+`SECRET_KEY`, `CONFIG_ENCRYPTION_KEY`,
 `AUDIT_HMAC_KEY`, `AUDIT_CHECKPOINT_KEY`, `METRICS_TOKEN`,
 `POSTURE_READER_TOKEN`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`.
 

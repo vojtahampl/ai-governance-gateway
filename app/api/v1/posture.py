@@ -1,4 +1,4 @@
-"""Posture feedy pro agentspm — tri read-only endpointy (kontrakt v0.1, ADR-0002/0004).
+"""Posture feedy pro agentspm — tri read-only endpointy (kontrakt v0.2, ADR-0002/0004).
 
 `GET /posture/inventory` · `GET /posture/events` · `GET /posture/agents`
 
@@ -20,6 +20,7 @@ nebo neoveritelnem tokenu, 403 kdyz token plati ale rozsah chybi.
 """
 import hmac
 import logging
+import os
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -30,8 +31,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config.settings import get_settings
 from app.database import get_db
 from app.posture.agents import SigningUnavailableError, build_signed_list
-from app.posture.canonical import canonical_json, sha256_hex
-from app.posture.events import build_event_stream
+from app.posture.canonical import canonical_json, sha256_hex, strip_timestamps
+from app.posture.events import PROJECTION_VERSION, build_event_stream
 from app.posture.inventory import build_inventory
 
 logger = logging.getLogger(__name__)
@@ -116,8 +117,15 @@ async def require_posture_reader(
 
 
 def _etag(body: dict[str, Any]) -> str:
-    """Silny validator nad vracenou strankou (shodne s referencni implementaci)."""
-    return '"' + sha256_hex(canonical_json(body)) + '"'
+    """Silny validator nad OBSAHEM stranky, ne nad okamzikem cteni.
+
+    `collected_at` se razitkuje pri kazdem requestu, takze hash celeho tela
+    by se menil kazdou vteřinu a slibovane 304 by na zive instanci nikdy
+    nenastalo (zmereno auditem 2026-11-28: dva GETy po 2 s nad nezmenenym
+    inventarem = dva ruzne ETagy). Casove znacky jdou proto pred hashem
+    pryc — stejna sada dokumentu = stejny ETag.
+    """
+    return '"' + sha256_hex(canonical_json(strip_timestamps(body))) + '"'
 
 
 def _encode_cursor(offset: int) -> str:
@@ -164,6 +172,73 @@ async def get_posture_inventory(
     return JSONResponse(content=body, headers={"ETag": etag})
 
 
+_CHAIN_EPOCH_KEY = "posture.chain_epoch"
+_CHAIN_INSTANCE_KEY = "posture.chain_instance"
+
+
+async def _chain_instance(db: AsyncSession) -> str:
+    """Stabilni nahodny identifikator TETO databaze (jednou vygenerovany).
+
+    Posture retezec se pocita pri cteni od genesis pres radky, ktere jsou
+    v DB. Samotne pocitadlo purge nerozezna „stejna DB po prorezu" od „uplne
+    nova/obnovena DB" — obe mohou mit purge=0. Instance nonce to rozlisi:
+    cerstva nebo obnovena DB dostane jiny nonce, takze konzument se starym
+    stavem re-ankoruje, zatimco tamper (stejna DB, stejny nonce, uriznuty
+    konec) se pozna. Zapis jen pri prvnim cteni; soubeh resi ON CONFLICT.
+    """
+    from sqlalchemy import text
+
+    try:
+        row = (await db.execute(
+            text("select value from system_config where key = :k"),
+            {"k": _CHAIN_INSTANCE_KEY},
+        )).first()
+        if row and row[0] is not None:
+            return str(row[0]).strip('"')
+        nonce = os.urandom(8).hex()
+        await db.execute(
+            text(
+                "insert into system_config (key, value) "
+                "values (:k, to_jsonb(cast(:v as text))) "
+                "on conflict (key) do nothing"
+            ),
+            {"k": _CHAIN_INSTANCE_KEY, "v": nonce},
+        )
+        await db.commit()
+        row = (await db.execute(
+            text("select value from system_config where key = :k"),
+            {"k": _CHAIN_INSTANCE_KEY},
+        )).first()
+        return str(row[0]).strip('"') if row and row[0] is not None else nonce
+    except Exception:  # pragma: no cover — tabulka muze chybet pred migraci
+        logger.warning("system_config nelze cist — chain instance degraduje")
+        return "0"
+
+
+async def _chain_epoch(db: AsyncSession) -> str:
+    """Hodnota `X-Posture-Chain-Epoch` (kontrakt 0.2.0).
+
+    Tri slozky, kazda meni VSECHNY record_hashe nebo identitu retezce: nonce
+    teto DB (cerstva/obnovena instance), verze projekce (zmena tvaru tela
+    udalosti) a pocitadlo purge nejstarsich `audit_records`. Konzument na
+    zmenu re-ankoruje misto falesneho poplachu o manipulaci.
+    """
+    from sqlalchemy import text
+
+    instance = await _chain_instance(db)
+    purge_epoch = 0
+    try:
+        row = (await db.execute(
+            text("select value from system_config where key = :k"),
+            {"k": _CHAIN_EPOCH_KEY},
+        )).first()
+        if row and row[0] is not None:
+            purge_epoch = int(str(row[0]).strip('"'))
+    except Exception:  # pragma: no cover — tabulka muze chybet pred migraci
+        logger.warning("system_config nelze cist — chain epoch degraduje na 0")
+    return f"{instance}.{PROJECTION_VERSION}.{purge_epoch}"
+
+
 @router.get("/events", summary="Hash-chained posture events (JSONL)")
 async def get_posture_events(
     since: datetime = Query(..., description="RFC 3339 instant; events strictly after"),
@@ -171,21 +246,26 @@ async def get_posture_events(
     _claims: dict[str, Any] = Depends(require_posture_reader),
 ) -> PlainTextResponse:
     settings = get_settings()
-    events = await build_event_stream(
+    events, truncated = await build_event_stream(
         db, namespace=settings.posture_namespace, since=since
     )
     lines = "".join(canonical_json(event) + "\n" for event in events)
-    return PlainTextResponse(content=lines, media_type="application/x-ndjson")
+    headers = {"X-Posture-Chain-Epoch": await _chain_epoch(db)}
+    if truncated:
+        headers["X-Posture-Events-Truncated"] = "true"
+    return PlainTextResponse(
+        content=lines, media_type="application/x-ndjson", headers=headers
+    )
 
 
 @router.get("/agents", summary="Signed approved-agents list (compact JWS)")
 async def get_posture_agents(
-    status: str = Query(..., description="Only 'approved' is exposed in v0.1"),
+    status: str = Query(..., description="Only 'approved' is exposed in v0.2"),
     db: AsyncSession = Depends(get_db),
     _claims: dict[str, Any] = Depends(require_posture_reader),
 ) -> PlainTextResponse:
     if status != "approved":
-        raise _error(400, "bad_request", "only status=approved is exposed in v0.1")
+        raise _error(400, "bad_request", "only status=approved is exposed in v0.2")
     settings = get_settings()
     docs = await build_inventory(
         db, namespace=settings.posture_namespace, version=settings.app_version

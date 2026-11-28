@@ -42,7 +42,6 @@ services:
       - ENVIRONMENT=development
       - LOG_LEVEL=INFO
       - SECRET_KEY=${SECRET_KEY:?required - see .env.example}
-      - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET:?must differ from SECRET_KEY}
       - CONFIG_ENCRYPTION_KEY=${CONFIG_ENCRYPTION_KEY:?encrypts stored credentials}
       - AUDIT_HMAC_KEY=${AUDIT_HMAC_KEY:?audit chain is mandatory; 32+ chars}
       - METRICS_TOKEN=${METRICS_TOKEN:?metrics are fail-closed behind this token}

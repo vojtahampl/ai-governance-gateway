@@ -1,4 +1,4 @@
-"""Posture feedy proti VENDOROVANEMU kontraktu agentspm v0.1 (ADR-0002/0004).
+"""Posture feedy proti VENDOROVANEMU kontraktu agentspm v0.2 (ADR-0002/0004).
 
 Kontrakt vlastni agentspm; tady lezi pinnutá kopie. Testy delaji tri veci:
 
@@ -29,8 +29,8 @@ from app.posture.inventory import build_inventory
 from app.posture.urn import URN_PATTERN, build, slug
 
 REPO = Path(__file__).resolve().parents[1]
-CONTRACT = REPO / "contracts" / "agentspm" / "v0.1" / "openapi.yaml"
-PIN = REPO / "contracts" / "agentspm" / "v0.1" / "openapi.yaml.sha256"
+CONTRACT = REPO / "contracts" / "agentspm" / "v0.2" / "openapi.yaml"
+PIN = REPO / "contracts" / "agentspm" / "v0.2" / "openapi.yaml.sha256"
 
 
 def test_vendorovany_kontrakt_odpovida_pinu():
@@ -102,7 +102,7 @@ _EVENT_REQUIRED = {
     "time", "class_uid", "category_uid", "activity_name", "record_hash", "prev_hash"
 }
 _EVENT_ALLOWED = _EVENT_REQUIRED | {
-    "agent_id", "model_id", "tool_id", "enforcement_id", "decision"
+    "agent_id", "attested", "model_id", "tool_id", "enforcement_id", "decision"
 }
 
 
@@ -123,6 +123,72 @@ def test_projekce_udalosti_nema_zadne_pole_nad_kontrakt():
     assert _EVENT_REQUIRED - {"record_hash", "prev_hash"} <= set(event)
     assert event["class_uid"] == CLASS_UID
     assert re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", event["time"])
+
+
+def test_attested_je_false_bez_deklarace_i_bez_registrace():
+    """Kontrakt 0.2.0: `attested` nikdy netvrdi vic, nez gateway zmerila.
+
+    Bez agent_id je attested false i kdyby volajici flag podstrcil; deklarace
+    bez registrace zustava false — jinak by konzument z hlavicky volajiciho
+    odvodil attested provenienci (nalez Z2 auditu 2026-11-28).
+    """
+    bez_deklarace = project_event(_FakeRecord(), namespace="g", attested=True)
+    assert bez_deklarace["agent_id"] is None
+    assert bez_deklarace["attested"] is False
+
+    deklarovane = project_event(
+        _FakeRecord(), namespace="g",
+        agent_id="agentspm:agent:g:writer", attested=False,
+    )
+    assert deklarovane["attested"] is False
+
+    registrovane = project_event(
+        _FakeRecord(), namespace="g",
+        agent_id="agentspm:agent:g:writer", attested=True,
+    )
+    assert registrovane["attested"] is True
+
+
+def test_tool_urn_z_nazvu_serveru_shodne_s_inventarem():
+    """Events a inventory se MUSI potkat na stejnem Tool URN (nalez N5).
+
+    Inventar emituje `tool_urn(name)`; udalost proto mapuje `mcp_server_id`
+    na jmeno. Smazany server degraduje na id — prizname nejoinovatelne.
+    """
+    record = _FakeRecord(
+        model_requested=None, mcp_tool_name="lookup",
+        mcp_server_id="11111111-2222-3333-4444-555555555555",
+    )
+    mapped = project_event(
+        record, namespace="g",
+        mcp_server_names={"11111111-2222-3333-4444-555555555555": "servicenow"},
+    )
+    assert mapped["tool_id"] == "agentspm:tool:g:servicenow"
+
+    unmapped = project_event(record, namespace="g")
+    assert unmapped["tool_id"] == (
+        "agentspm:tool:g:11111111-2222-3333-4444-555555555555"
+    )
+
+
+def test_etag_ignoruje_casove_znacky():
+    """Stejna sada dokumentu = stejny ETag (nalez N4, zmereno 2026-11-28).
+
+    `collected_at` se razitkuje pri kazdem requestu; kdyby vstupoval do
+    ETagu, 304 by na zive instanci nikdy nenastalo a kazdy sber by byl
+    full re-ingest.
+    """
+    from app.api.v1.posture import _etag
+
+    doc = {"id": "agentspm:tool:g:x", "source": {"collected_at": "2026-11-28T10:00:00Z"}}
+    later = {"id": "agentspm:tool:g:x", "source": {"collected_at": "2026-11-28T10:00:01Z"}}
+    assert _etag({"items": [doc], "next_cursor": None}) == _etag(
+        {"items": [later], "next_cursor": None}
+    )
+    jiny_obsah = {"id": "agentspm:tool:g:y", "source": {"collected_at": "2026-11-28T10:00:00Z"}}
+    assert _etag({"items": [doc], "next_cursor": None}) != _etag(
+        {"items": [jiny_obsah], "next_cursor": None}
+    )
 
 
 def test_agent_id_je_vzdy_null():
@@ -296,7 +362,7 @@ def test_json_dump_v_kanonikalu_neobsahuje_mezery():
 # u Consumera `edges` — a ziva sonda ukazala, ze sberac ZAHODIL 23 z 25 dokumentu.
 # Zadny test v tomhle repu to tehdy najit nemohl.
 
-ASSET_SCHEMA = REPO / "contracts" / "agentspm" / "v0.1" / "agentspm.schema.json"
+ASSET_SCHEMA = REPO / "contracts" / "agentspm" / "v0.2" / "agentspm.schema.json"
 ASSET_SCHEMA_PIN = ASSET_SCHEMA.with_suffix(".json.sha256")
 
 

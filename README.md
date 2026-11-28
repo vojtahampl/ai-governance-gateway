@@ -122,7 +122,8 @@ responses are supported, with per-chunk delivery.
 
 Every request lands in an append-only, hash-linked audit chain
 (`record_hash` + `prev_hash` over a canonical form), periodically anchored
-by HMAC-signed checkpoints that survive container recreation. Retention
+by HMAC-chained checkpoints (a MAC, not a signature) that survive container
+recreation. Retention
 purges record the boundary hash before deleting, so the start of the chain
 stays provable. `verify` tooling walks the whole chain end-to-end, in
 keyset-paginated batches (no length cap).
@@ -166,8 +167,10 @@ original error is preserved if failover also fails.
 - Retention purge with cryptographic anchoring (see audit chain above)
 
 **Pairs with [agentspm](https://github.com/vojtahampl/agentspm)** (same
-author, `pip install agentspm`): the gateway enforces and emits a signed
-posture feed; agentspm reads it — plus your IdP — into an asset graph and
+author, `pip install agentspm`): the gateway enforces and emits a posture
+feed — an ETag-protected inventory, events as a hash-chained stream
+(continuity integrity, not a signature), and a signed approved-agents list
+(JWS ES256); agentspm reads it — plus your IdP — into an asset graph and
 evidence-grade posture reports. Each stands alone; the pairing is a
 versioned, sha256-pinned HTTP contract (`contracts/agentspm/`), not a
 dependency.
@@ -218,8 +221,7 @@ regulatory assessment for you, and does not claim to.
 Every number below is one command away from verification:
 
 ```
-Tests:          846 test functions in 53 files     (grep -rE '^\s*(async )?def test_' tests/ --include='*.py' | wc -l)
-Tests:          843 test functions in 53 files     (grep -rE '^\s*(async )?def test_' tests/ --include='*.py' | wc -l)
+Tests:          866 test functions in 56 files     (grep -rE '^\s*(async )?def test_' tests/ --include='*.py' | wc -l)
 Migrations:      27 Alembic revisions              (ls migrations/versions/*.py | wc -l)
 Services:         4 core + 3 demo + 1 optional     (docker compose config --services)
 Providers:        4 (OpenAI, Anthropic, Azure OpenAI, Ollama)
@@ -237,7 +239,9 @@ Frontend:    ~8,000 LOC (JS + CSS + HTML)
 POST /v1/chat/completions    -- OpenAI-compatible chat (Bearer auth)
 GET  /v1/models              -- models available to your API key
 GET  /health                 -- provider health (no auth; status cached up to 5 min)
-GET  /posture/*              -- signed posture feed for agentspm (token auth)
+GET  /posture/*              -- posture feed for agentspm (token auth): ETag-protected
+                                inventory, hash-chained events (continuity integrity,
+                                not a signature), JWS ES256-signed approved-agents list
 ```
 
 Everything else (admin, compliance, dashboards) sits behind the identity
@@ -268,7 +272,7 @@ cp .env.example .env
 #   SECRET_KEY, DB_PASSWORD, REDIS_PASSWORD        (generate: secrets.token_urlsafe)
 #   CONFIG_ENCRYPTION_KEY                          (encrypts stored credentials)
 #   AUDIT_HMAC_KEY                                 (audit chain checkpoints; 32+ chars)
-#   ADMIN_JWT_SECRET, METRICS_TOKEN
+#   METRICS_TOKEN
 #   OAUTH2_PROXY_OIDC_ISSUER_URL, OAUTH2_PROXY_CLIENT_ID,
 #   OAUTH2_PROXY_CLIENT_SECRET, OAUTH2_PROXY_COOKIE_SECRET,
 #   OAUTH2_PROXY_REDIRECT_URL                      (your OIDC IdP)

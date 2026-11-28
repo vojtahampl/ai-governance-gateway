@@ -23,7 +23,6 @@ ENV_EXAMPLE = REPO / ".env.example"
 #: Kazda z nich musi byt ve `environment` sluzby `gateway`.
 SECURITY_CRITICAL = {
     "SECRET_KEY",
-    "ADMIN_JWT_SECRET",
     "CONFIG_ENCRYPTION_KEY",
     "AUDIT_HMAC_KEY",
     "AUDIT_CHECKPOINT_KEY",
@@ -95,7 +94,6 @@ class TestGatewayEnvPassthrough(unittest.TestCase):
         """Co je zdokumentovane v `.env.example`, ma bud dojit do kontejneru, nebo mit duvod.
 
         Vyjimky maji doloditelny duvod:
-        * `ADMIN_UI_KEY` uz aplikace nepouziva (nahradilo ho SSO),
         * `DB_PASSWORD`/`DATABASE_URL`/`REDIS_URL` compose sklada do URL primo,
         * `ENVIRONMENT`/`LOG_LEVEL` jsou v compose zadratovane natvrdo,
         * `BACKUP_*` cte `scripts/backup.sh` na HOSTITELI (kvuli cronu), do kontejneru
@@ -106,7 +104,7 @@ class TestGatewayEnvPassthrough(unittest.TestCase):
             for m in re.finditer(r"^([A-Z0-9_]+)=", ENV_EXAMPLE.read_text(encoding="utf-8"), re.M)
         }
         known_exceptions = {
-            "ADMIN_UI_KEY", "DB_PASSWORD", "REDIS_PASSWORD", "DATABASE_URL", "REDIS_URL",
+            "DB_PASSWORD", "REDIS_PASSWORD", "DATABASE_URL", "REDIS_URL",
             "ENVIRONMENT", "LOG_LEVEL",
             "BACKUP_AGE_RECIPIENT", "BACKUP_OFFSITE_TARGET",
             # Compose-level interpolace, ne app-env: vybira tag v `image:`

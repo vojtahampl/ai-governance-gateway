@@ -7,7 +7,7 @@
 openapi: 3.1.0
 info:
   title: agentspm posture gateway contract
-  version: 0.1.0
+  version: 0.1.1
   description: >-
     Read-only posture feeds exposed by the LLM governance gateway and consumed
     by the agentspm collectors. Three endpoints: asset inventory (paginated,
@@ -99,13 +99,45 @@ paths:
         - name: since
           in: query
           required: true
-          description: Return events strictly after this RFC 3339 instant.
+          description: >-
+            Return events strictly after this RFC 3339 instant. Event times
+            carry second granularity, so an event written within the same
+            second AFTER a read is filtered out by the next strictly-after
+            fetch. Incremental consumers SHOULD therefore re-fetch with a one
+            second overlap (stored position minus one second) and deduplicate
+            against the last accepted record_hash instead of trusting the
+            boundary second.
           schema:
             type: string
             format: date-time
       responses:
         "200":
           description: Event stream (one PostureEvent JSON object per line).
+          headers:
+            X-Posture-Chain-Epoch:
+              required: false
+              description: >-
+                Identity of the event chain. The value is opaque; a CHANGE
+                between fetches means the producer legitimately rebuilt the
+                chain (retention purge of the underlying records, or a new
+                projection version) and every previously stored hash is void.
+                On a change the consumer MUST discard its stored chain
+                position, re-anchor from the genesis constant and report the
+                re-anchor; it MUST NOT treat the mismatch as tampering.
+                An absent header means a legacy single-epoch producer.
+              schema:
+                type: string
+            X-Posture-Events-Truncated:
+              required: false
+              description: >-
+                Present with value "true" when the producer could not emit
+                its complete history within the server-side window and the
+                stream is missing newer events. The consumer MUST surface
+                this as a feed-degradation warning; an apparently healthy
+                but capped feed must never read as complete.
+              schema:
+                type: string
+                enum: ["true"]
           content:
             application/x-ndjson:
               schema:
@@ -287,7 +319,21 @@ components:
           enum: [model_invocation, tool_invocation, route]
         agent_id:
           type: [string, "null"]
-          description: URN of the acting agent as seen by the gateway.
+          description: >-
+            URN of the acting agent exactly as DECLARED by the caller
+            (X-Agent-Id). Declaration is a claim, not a measurement: the
+            gateway verifies only the URN shape, never the caller's right
+            to the name. Consumers deriving trust from events MUST gate on
+            the attested flag.
+        attested:
+          type: boolean
+          description: >-
+            True when the declaring client held a registration for this
+            exact client-and-URN pair at declaration time (the gateway's
+            own registry lookup). False or absent means the URN is an
+            unverified caller claim; a consumer MUST NOT record attested
+            provenance from such an event. Absent on legacy producers
+            (contract 0.1.0).
         model_id:
           type: [string, "null"]
         tool_id:

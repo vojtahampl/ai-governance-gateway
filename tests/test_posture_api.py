@@ -92,7 +92,11 @@ class _Db:
             self.config[(params or {})["k"]] = (params or {})["v"]
             return _Result([])
         if "agent_declarations" in text:
-            return _Result(list(self.declarations.items()))
+            rows = []
+            for rid, value in self.declarations.items():
+                urn, attested = value if isinstance(value, tuple) else (value, False)
+                rows.append((rid, urn, attested))
+            return _Result(rows)
         if "agent_registrations" in text:
             return _Result([(urn,) for urn in sorted(self.registrations)])
         if "audit_records" in text:
@@ -456,7 +460,68 @@ def test_udalosti_nesou_deklarovane_urn():
         ).text
     events = [json.loads(line) for line in text.splitlines() if line]
     assert events[0]["agent_id"] == "agentspm:agent:gateway:claims-triage"
+    assert events[0]["attested"] is False  # deklarace bez registrace (Z2)
     assert events[1]["agent_id"] is None
+    assert events[1]["attested"] is False
+
+
+def test_attested_deklarace_nese_attested_true():
+    """Registrovany par client x URN se do udalosti propise jako attested."""
+    import json
+
+    db = _Db(
+        records=[_Record(1, request_id="r-a")],
+        declarations={"r-a": ("agentspm:agent:gateway:claims-triage", True)},
+    )
+    with TestClient(_app(db)) as client:
+        text = client.get(
+            "/posture/events", headers=_auth(), params={"since": "1970-01-01T00:00:00Z"}
+        ).text
+    events = [json.loads(line) for line in text.splitlines() if line]
+    assert events[0]["attested"] is True
+
+
+def test_events_nesou_chain_epoch_hlavicku():
+    """Kontrakt 0.2.0: epocha = verze projekce + pocitadlo purge (nalez Z1).
+
+    Zmena epochy rika konzumentovi „legitimne prestaveny retezec, re-ankoruj"
+    misto trvaleho falesneho poplachu o manipulaci.
+    """
+    from app.posture.events import PROJECTION_VERSION
+
+    db = _Db(records=[_Record(1)])
+    with TestClient(_app(db)) as client:
+        r = client.get(
+            "/posture/events", headers=_auth(), params={"since": "1970-01-01T00:00:00Z"}
+        )
+    # Epoch = "<instance-nonce>.<projection>.<purge-counter>"; the instance
+    # nonce is minted once and stored, so a fresh/restored DB re-anchors
+    # consumers while a purge or projection bump still changes the suffix.
+    epoch = r.headers["X-Posture-Chain-Epoch"]
+    instance, projection, purge = epoch.rsplit(".", 2)
+    assert instance and projection == str(PROJECTION_VERSION) and purge == "0"
+    assert "X-Posture-Events-Truncated" not in r.headers
+
+    db.config["posture.chain_epoch"] = "3"
+    with TestClient(_app(db)) as client:
+        r = client.get(
+            "/posture/events", headers=_auth(), params={"since": "1970-01-01T00:00:00Z"}
+        )
+    # Same instance nonce, purge counter advanced to 3.
+    assert r.headers["X-Posture-Chain-Epoch"] == f"{instance}.{PROJECTION_VERSION}.3"
+
+
+def test_plne_okno_hlasi_truncated(monkeypatch):
+    """Plny LIMIT znamena mozna chybejici NOVE udalosti — to musi byt videt (N3)."""
+    import app.posture.events as events_mod
+
+    monkeypatch.setattr(events_mod, "MAX_EVENTS", 2)
+    db = _Db(records=[_Record(1), _Record(2), _Record(3)])
+    with TestClient(_app(db)) as client:
+        r = client.get(
+            "/posture/events", headers=_auth(), params={"since": "1970-01-01T00:00:00Z"}
+        )
+    assert r.headers.get("X-Posture-Events-Truncated") == "true"
 
 
 def test_podepsany_seznam_nese_jen_registrovana_urn(signing_key):

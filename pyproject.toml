@@ -11,7 +11,7 @@ name = "ai-llm-gateway"
 # One version, everywhere: release.sh writes this from the git tag (INV-02);
 # /health serves it outside production. 1.0.0 lied here for 68 commits while
 # the tags said v2.2.x — support would have triaged blind.
-version = "2.2.1"
+version = "2.2.2"
 description = "Self-hosted AI governance gateway: OpenAI-compatible proxy with cost governance, EU/CZ DLP, tamper-evident audit trail and compliance tooling"
 license = "Apache-2.0"
 requires-python = ">=3.12"

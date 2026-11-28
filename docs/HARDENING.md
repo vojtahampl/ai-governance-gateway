@@ -16,7 +16,12 @@ deployment, not from aspiration.
   e-mail-derived roles.
 - **Secrets at rest**: API keys stored as HMAC-SHA256; per-client provider
   credentials and alerting auth headers encrypted with
-  `CONFIG_ENCRYPTION_KEY`.
+  `CONFIG_ENCRYPTION_KEY`. Rotation caveat: the admin endpoint
+  `POST /v1/compliance/rotate-encryption-key` re-encrypts only the
+  Fernet-encrypted `system_config` values (`alerting.auth_header`,
+  `siem.auth_token`); per-client provider credentials are NOT re-encrypted —
+  after a key change they fail loudly (`CredentialError`) and must be
+  re-saved via the admin API.
 - **Secure defaults**: CORS off unless configured; `LOG_LEVEL=INFO`;
   API docs disabled in production; CSRF header required on mutations;
   security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy) on all
@@ -45,7 +50,7 @@ deployment, not from aspiration.
 ## Still yours (the honest residue)
 
 1. **Keys**: generate distinct values for `SECRET_KEY`,
-   `ADMIN_JWT_SECRET`, `CONFIG_ENCRYPTION_KEY`, `AUDIT_HMAC_KEY`,
+   `CONFIG_ENCRYPTION_KEY`, `AUDIT_HMAC_KEY`,
    `AUDIT_CHECKPOINT_KEY` (the last two must differ — a shared key would
    let one compromise forge both the chain and its anchor). Prefer
    `NAME_FILE` delivery from your secret manager.

@@ -1,5 +1,6 @@
 """
-Admin proxy endpoints — protected by JWT session cookie (see admin_auth.py).
+Admin proxy endpoints — protected by SSO identity headers (X-Auth-Request-*)
+set by the trusted identity proxy (oauth2-proxy); see app/auth/sso.py.
 """
 import asyncio
 import json
