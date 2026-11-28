@@ -55,10 +55,20 @@ server {
     # za minutu" projevilo.
     limit_conn gw_conn 20;
 
-    # ── Public API paths: direct to gateway (API key auth, no Entra) ──
+    # ── Public API paths: direct to gateway (token auth, no Entra) ──
+    #
+    # KRITICKE: tyhle cesty NEPROCHAZEJI `auth_request`, takze nginx NESMI
+    # predat zadnou identitni hlavicku od klienta. Gateway veri
+    # `X-Auth-Request-Email`/`X-Auth-Request-User` od duveryhodne proxy (sebe),
+    # takze kdyby je sem klient poslal, dostal by cizi (klidne admin) identitu.
+    # Proto se v KAZDEM verejnem bloku obe hlavicky vynuluji na "". Hlavicku
+    # `Authorization` (API klic / token) nginx predava dal ve vychozim stavu.
+    #
     # Health check — no SSO, accessible for monitoring
     location = /health {
         # ZAMERNE bez `limit_req`: odmitnuty healthcheck vypada jako porucha sluzby.
+        proxy_set_header   X-Auth-Request-Email "";
+        proxy_set_header   X-Auth-Request-User  "";
         proxy_pass         http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header   Host              $host;
@@ -71,6 +81,8 @@ server {
         # Nejdrazsi cesta (tokeny = penize), proto nizsi limit nez obecny.
         limit_req zone=gw_chat burst=10 nodelay;
         proxy_buffering off;
+        proxy_set_header   X-Auth-Request-Email "";
+        proxy_set_header   X-Auth-Request-User  "";
         proxy_pass         http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header   Host              $host;
@@ -84,6 +96,8 @@ server {
 
     location = /v1/models {
         limit_req zone=gw_general burst=20 nodelay;
+        proxy_set_header   X-Auth-Request-Email "";
+        proxy_set_header   X-Auth-Request-User  "";
         proxy_pass         http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header   Host              $host;
@@ -92,10 +106,50 @@ server {
         proxy_set_header   X-Forwarded-Proto $scheme;
     }
 
+    # ── Posture feed pro agentspm (token auth: posture-reader / OIDC) ──
+    # Vlastni location MIMO `auth_request`, jinak by `location /` prepsal
+    # `Authorization` tokenem z oauth2-proxy a posture-reader token agentspm
+    # by se k /posture/* nikdy nedostal. `Authorization` se predava PRUCHOZI.
+    location /posture/ {
+        limit_req zone=gw_general burst=20 nodelay;
+        proxy_set_header   X-Auth-Request-Email "";
+        proxy_set_header   X-Auth-Request-User  "";
+        proxy_set_header   Authorization        $http_authorization;
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+
+    # ── MCP proxy (token auth: Bearer API klic) ──
+    # Stejny duvod jako /posture/: MCP SDK nese vlastni `Authorization`, ktery
+    # `location /` s `auth_request` prepsal. Vlastni (nizsi, jako chat) limit,
+    # protoze volani nastroju muze byt drahe.
+    location /v1/mcp/ {
+        limit_req zone=gw_chat burst=10 nodelay;
+        proxy_buffering off;
+        proxy_set_header   X-Auth-Request-Email "";
+        proxy_set_header   X-Auth-Request-User  "";
+        proxy_set_header   Authorization        $http_authorization;
+        proxy_pass         http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 300s;
+    }
+
     location /metrics {
         # ZAMERNE bez `limit_req`: tuhle cestu cte sberac telemetrie, takze
         # limiter by skrtal monitoring driv nez utocnika. Cesta je levna
         # (fail-closed 401 bez tokenu) a `limit_conn` na server bloku na ni plati.
+        proxy_set_header   X-Auth-Request-Email "";
+        proxy_set_header   X-Auth-Request-User  "";
         proxy_pass         http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header   Host              $host;

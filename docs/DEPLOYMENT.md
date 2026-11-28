@@ -44,6 +44,38 @@ Then put nginx in front: `nginx/gateway-site.conf.example` +
 `nginx/ratelimit.conf` (both carry their own install notes, including the
 sites-enabled-symlink trap and CDN real-IP requirements).
 
+### Token-auth paths (agentspm posture feed, MCP proxy)
+
+`/posture/*` and `/v1/mcp/*` are **token-authenticated** (a `Bearer` in the
+`Authorization` header — the posture-reader token/OIDC for agentspm, an API
+key for MCP), not SSO. The reference `gateway-site.conf.example` gives each
+its own `location` block that deliberately sits **outside** `auth_request`:
+
+```
+agentspm  ──Authorization: Bearer <posture-reader token>──►  nginx
+          ──(location /posture/, no auth_request, Authorization passed
+             through, X-Auth-Request-* zeroed)──►  gateway :8000  /posture/*
+```
+
+Two things make this work and must not be undone when the perimeter is
+edited:
+
+- **Keep `/posture/` and `/v1/mcp/` out of `location /`.** The catch-all
+  runs `auth_request` and overwrites `Authorization` with the oauth2-proxy
+  token; agentspm's posture-reader token (and the MCP API key) would be lost
+  and the feed would 401. The dedicated blocks forward the client's
+  `Authorization` verbatim (`proxy_set_header Authorization $http_authorization;`).
+- **Every non-`auth_request` block zeros `X-Auth-Request-Email`/`-User`.**
+  The gateway trusts those identity headers from its proxy IP
+  (`TRUSTED_PROXY_IPS`), so any block that does not derive them from
+  oauth2-proxy must blank them, or a client on the trusted network could
+  forge an admin identity. The bundled `tests/test_nginx_config.py` fails the
+  build if a gateway-facing `location` has neither `auth_request` nor the
+  zeroed headers.
+
+Network-wise, agentspm only needs egress to the gateway's public HTTPS vhost;
+it never touches oauth2-proxy, Postgres, or Redis.
+
 Profiles — never started implicitly:
 
 ```bash

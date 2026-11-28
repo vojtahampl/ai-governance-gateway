@@ -123,3 +123,13 @@ async def test_validate_url_runtime_blocks_private_ip():
 
     with pytest.raises(SSRFValidationError):
         await validate_url_runtime("http://192.168.1.1/mcp")
+
+
+async def test_validate_url_runtime_returns_validated_ip():
+    """Audit G9: the runtime check returns the resolved+validated IP so the
+    caller can pin the connection to it (closing the rebinding window). A
+    public IP literal resolves to itself — no external DNS needed."""
+    from app.security.ssrf import validate_url_runtime
+
+    ip = await validate_url_runtime("https://8.8.8.8/mcp")
+    assert ip == "8.8.8.8"

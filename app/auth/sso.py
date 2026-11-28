@@ -172,6 +172,42 @@ async def get_current_user(request: Request) -> SSOUser:
                     status_code=503,
                     detail={"error": {"code": "sso_not_configured", "message": "SSO not configured: JWKS URL required for JWT verification"}},
                 )
+            # GL3: bind the token-derived privileges to the identity the proxy
+            # asserted. The id_token's roles claim is only trustworthy for the
+            # subject that token was issued to — if the proxy set
+            # X-Auth-Request-Email to a DIFFERENT principal, the token belongs to
+            # someone else and must not lend its roles (or its name) to this
+            # request. Without this check a caller could pair a valid low-signal
+            # header identity with a high-privilege token from another account,
+            # or attribute a privileged action to a victim's email in the audit
+            # log. We compare against the email-shaped claims Entra/Keycloak/Okta
+            # emit (preferred_username/upn/email); `sub` is deliberately excluded
+            # because it is an opaque pairwise id, not comparable to the email
+            # header, and including it would reject every token that carries sub
+            # but no email claim.
+            identity_claims = ("email", "preferred_username", "upn", "unique_name")
+            token_identities = {
+                str(claims[c]).strip().lower()
+                for c in identity_claims
+                if claims.get(c)
+            }
+            if token_identities and email.lower() not in token_identities:
+                logger.warning(
+                    "SSO JWT ODMITNUT: hlavicka X-Auth-Request-Email=%s neodpovida "
+                    "identite v tokenu %s — token patri jinemu subjektu",
+                    email, sorted(token_identities),
+                )
+                from app.alerting.service import fire_alert
+                await fire_alert("auth_failure", {
+                    "client_ip": client_ip,
+                    "reason": "identity_mismatch",
+                    "header_email": email,
+                })
+                raise HTTPException(
+                    status_code=403,
+                    detail={"error": {"code": "identity_mismatch", "message": "Token subject does not match the authenticated identity"}},
+                )
+
             # Claim path is configurable (POZ-03): Entra "roles",
             # Keycloak "realm_access.roles", Okta "groups".
             from app.auth.claims import claim_values

@@ -43,6 +43,12 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
 
+# OCI image metadata. `source` wires the published image back to its repository
+# (GHCR surfaces it on the package page and links provenance/SBOM to it).
+LABEL org.opencontainers.image.source="https://github.com/vojtahampl/ai-governance-gateway" \
+      org.opencontainers.image.description="Self-hosted AI governance gateway: OpenAI-compatible proxy with cost governance, EU/CZ DLP, tamper-evident audit trail and compliance tooling" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
 # Copy application source and runtime files
 COPY app/ ./app/
 COPY migrations/ ./migrations/
@@ -84,4 +90,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# JEDEN worker zamerne: purge, checkpointy externi kotvy i alerty bezi
+# in-process a druhy worker by je zdvojil (viz README a docs/HA.md). Horizontalni
+# skalovani se dela replikami za load balancerem, ne workery uvnitr kontejneru.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

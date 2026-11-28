@@ -11,9 +11,11 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Annotated, Any
+from urllib.parse import urlparse, urlunparse
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -181,7 +183,7 @@ async def mcp_tool_call(
         from app.security.ssrf import SSRFValidationError, validate_url_runtime
 
         try:
-            await validate_url_runtime(server.url)
+            validated_ip = await validate_url_runtime(server.url)
         except SSRFValidationError as e:
             audit_ctx.status = "mcp_ssrf_blocked"
             audit_ctx.http_status = 502
@@ -197,9 +199,18 @@ async def mcp_tool_call(
         # === Step 7: Forward to MCP server ===
         headers = {"Content-Type": "application/json"}
         if server.credential_env_key:
-            credential = os.environ.get(server.credential_env_key, "")
-            if credential:
-                headers["Authorization"] = f"Bearer {credential}"
+            # Defense in depth (audit G2): only forward a MCP_CRED_* process
+            # variable, even if a row predates the admin-side validator — never
+            # an arbitrary secret like AUDIT_HMAC_KEY or SECRET_KEY.
+            if re.match(r"^MCP_CRED_[A-Z0-9_]+$", server.credential_env_key):
+                credential = os.environ.get(server.credential_env_key, "")
+                if credential:
+                    headers["Authorization"] = f"Bearer {credential}"
+            else:
+                logger.error(
+                    "mcp_credential_env_key_rejected: server=%s key=%s (not MCP_CRED_*)",
+                    server.id, server.credential_env_key,
+                )
 
         mcp_request_body = {
             "jsonrpc": "2.0",
@@ -211,12 +222,28 @@ async def mcp_tool_call(
             "id": gateway_request_id,
         }
 
+        # Pin the connection to the IP the SSRF check just validated, so a DNS
+        # rebind between the check and the connect cannot redirect a plaintext
+        # request to a private address (audit G9). TLS keeps the hostname — a
+        # rebind there fails certificate validation, so pinning the IP would
+        # only break SNI/cert checks.
+        target_url = server.url
+        request_headers = dict(headers)
+        parsed_target = urlparse(server.url)
+        if parsed_target.scheme == "http" and validated_ip:
+            port = parsed_target.port or 80
+            ip_host = f"[{validated_ip}]" if ":" in validated_ip else validated_ip
+            target_url = urlunparse((
+                "http", f"{ip_host}:{port}", parsed_target.path or "/",
+                parsed_target.params, parsed_target.query, parsed_target.fragment,
+            ))
+            request_headers["Host"] = parsed_target.netloc
         try:
             async with httpx.AsyncClient(timeout=_MCP_TIMEOUT, follow_redirects=False) as mcp_client:
                 mcp_response = await mcp_client.post(
-                    server.url,
+                    target_url,
                     json=mcp_request_body,
-                    headers=headers,
+                    headers=request_headers,
                 )
         except httpx.TimeoutException:
             audit_ctx.status = "mcp_timeout"

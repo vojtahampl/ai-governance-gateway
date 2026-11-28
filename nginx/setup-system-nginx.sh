@@ -63,9 +63,17 @@ server {
     # v "pozadavcich za minutu" vubec neprojevi.
     limit_conn gw_conn 20;
 
+    # Tenhle bootstrap config nema oauth2-proxy, takze NEPROCHAZI `auth_request`
+    # a NESMI predat zadnou identitni hlavicku od klienta: gateway veri
+    # `X-Auth-Request-Email`/`X-Auth-Request-User` od duveryhodne proxy (sebe),
+    # takze podvrzena hlavicka od klienta = cizi (klidne admin) identita.
+    # Proto se v KAZDEM bloku mirícim na gateway obe hlavicky vynuluji na "".
+
     # Chat je nejdrazsi cesta (tokeny = penize), proto vlastni nizsi limit.
     location = /v1/chat/completions {
         limit_req zone=gw_chat burst=10 nodelay;
+        proxy_set_header   X-Auth-Request-Email "";
+        proxy_set_header   X-Auth-Request-User  "";
         proxy_pass         http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header   Host              $host;
@@ -82,12 +90,16 @@ server {
     # jako porucha sluzby. (`limit_req off` nginx nezna — vyjimka se dela tim,
     # ze se direktiva nepouzije.)
     location = /health {
+        proxy_set_header X-Auth-Request-Email "";
+        proxy_set_header X-Auth-Request-User  "";
         proxy_pass       http://127.0.0.1:8000;
         proxy_set_header Host $host;
     }
 
     location / {
         limit_req zone=gw_general burst=20 nodelay;
+        proxy_set_header   X-Auth-Request-Email "";
+        proxy_set_header   X-Auth-Request-User  "";
         proxy_pass         http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header   Host              $host;

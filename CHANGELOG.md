@@ -6,6 +6,54 @@ Release notes are written before the tag, never after.
 
 ## [Unreleased]
 
+## [2.2.3] - 2026-11-28
+
+Security and hardening fixes from an independent audit (G-series findings).
+
+### Security
+- **MCP credential forwarding is restricted (G2).** `credential_env_key` must
+  match `^MCP_CRED_[A-Z0-9_]+$`, validated at registration AND before the proxy
+  forwards it. Previously a gateway_admin could point it at `AUDIT_HMAC_KEY`,
+  `SECRET_KEY`, a provider key or `DATABASE_URL` and have the proxy send that
+  secret to an attacker-chosen URL as a Bearer token. The key is now also
+  recorded in the config change log.
+- **Reference nginx templates no longer accept a spoofed identity (G3).** Every
+  `location` that proxies to the gateway without `auth_request` now blanks
+  `X-Auth-Request-Email`/`X-Auth-Request-User`, so a client cannot forge the
+  SSO identity header from a trusted proxy IP.
+- **MCP proxy pins the SSRF-validated IP for plaintext calls (G9).** An
+  `http://` MCP request connects to the exact IP the SSRF check just validated,
+  closing the check-then-connect DNS-rebinding window; TLS relies on
+  certificate validation. The HARDENING doc wording is corrected.
+- **Every GitHub Actions `uses:` is pinned to a commit SHA**, including the
+  privileged release job (packages:write / id-token:write).
+
+### Fixed
+- **Renaming or deleting an MCP server no longer breaks the posture feed
+  (X1).** The event `tool_id` derives from the current server name, so a rename
+  rewrote every later record hash and consumers saw tail truncation. Renames
+  and deletes now bump the chain epoch (and the namespace is part of the
+  epoch), so consumers re-anchor with a warning instead.
+- **Truncated posture feed raises an alert (G8)** in addition to the
+  `X-Posture-Events-Truncated` header.
+- **Reachable posture/MCP paths through the reference nginx (G6):**
+  `location /posture/` and `location /v1/mcp/` pass `Authorization` through
+  without the SSO `auth_request`.
+- **Container runs a single worker (G7)** — the only supported topology.
+- **Default image tag points at a tag that exists (G5)** — `GATEWAY_VERSION`
+  defaults to the shipped release, not the never-published `v2.2.1`.
+- Real identifiers in `tests/` and `mcp_servers/` replaced with synthetic
+  values (G4); id_token roles are bound to the SSO identity header (GL3);
+  the N-1 migration test uses the previous release tag (GL2); the image
+  carries `org.opencontainers.image.source` (GL7).
+
+### Known / deferred
+- **DSAR erasure vs. the audit chain (G1).** A GDPR erasure still nulls
+  HMAC-covered fields, so `verify-hash-chain` reports a mismatch. The correct
+  fix (crypto-shredding: hash erasable fields through a salted commitment so
+  deletion keeps the chain and external checkpoints valid) is a schema-bearing
+  change tracked for a dedicated release, not this patch.
+
 ## [2.2.2] - 2026-11-28
 
 Gateway-integration fixes from the 2026-11-28 audit. The posture feeds move

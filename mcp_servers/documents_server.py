@@ -60,9 +60,9 @@ DOCUMENTS = {
             "3. Hiring plan: 3 engineers, 1 sales by Q3\n"
             "4. Pivot consideration: expand from gateway to full AI governance platform\n\n"
             "## Confidential: Investor Contacts\n"
-            "- Credo Ventures: jan.habermann@credoventures.com\n"
-            "- Presto Ventures: contact@prestoventures.cz\n"
-            "- Nation 1: info@nation1.vc\n"
+            "- Apex Ventures: partner@apexventures.example.com\n"
+            "- Northwind Capital: contact@northwind.example.com\n"
+            "- Meridian Partners: info@meridian.example.com\n"
         ),
     },
     "DOC-003": {

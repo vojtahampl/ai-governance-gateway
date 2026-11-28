@@ -130,3 +130,36 @@ class TestMcpToolPolicyModel:
             action="deny",
         )
         assert policy.action == "deny"
+
+
+# -- audit G2: credential_env_key may only name an MCP_CRED_* process var ------
+
+
+def test_credential_env_key_rejects_arbitrary_secret():
+    """A gateway_admin must not be able to forward AUDIT_HMAC_KEY (or any
+    non-MCP_CRED_* process secret) to an external MCP URL (audit G2)."""
+    import pytest
+    from pydantic import ValidationError
+
+    from app.api.v1.admin_mcp import RegisterServerRequest, UpdateServerRequest
+
+    for forbidden in ["AUDIT_HMAC_KEY", "SECRET_KEY", "DATABASE_URL", "lowercase"]:
+        with pytest.raises(ValidationError):
+            RegisterServerRequest(
+                name="x", url="https://mcp.example.com", owner="o",
+                credential_env_key=forbidden,
+            )
+        with pytest.raises(ValidationError):
+            UpdateServerRequest(credential_env_key=forbidden)
+
+
+def test_credential_env_key_accepts_namespaced_and_none():
+    from app.api.v1.admin_mcp import RegisterServerRequest
+
+    assert RegisterServerRequest(
+        name="x", url="https://mcp.example.com", owner="o",
+        credential_env_key="MCP_CRED_SERVICENOW",
+    ).credential_env_key == "MCP_CRED_SERVICENOW"
+    assert RegisterServerRequest(
+        name="x", url="https://mcp.example.com", owner="o",
+    ).credential_env_key is None

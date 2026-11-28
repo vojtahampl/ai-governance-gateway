@@ -53,3 +53,24 @@ async def test_epocha_se_zvysi_po_kazdem_prorezu():
             await db.commit()
     finally:
         await engine.dispose()
+
+
+async def test_shared_bump_increments_the_same_counter():
+    """The shared `bump_posture_chain_epoch` (used by MCP rename/delete for
+    audit X1) moves the same counter purge uses, so a consumer re-anchors."""
+    from app.posture.events import bump_posture_chain_epoch
+
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as db:
+            await db.execute(text("delete from system_config where key = :k"), {"k": _KEY})
+            await db.commit()
+            await bump_posture_chain_epoch(db, reason="mcp server x renamed")
+            assert await _read_epoch(db) == 1
+            await bump_posture_chain_epoch(db, reason="mcp server x deleted")
+            assert await _read_epoch(db) == 2
+            await db.execute(text("delete from system_config where key = :k"), {"k": _KEY})
+            await db.commit()
+    finally:
+        await engine.dispose()

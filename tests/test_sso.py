@@ -189,6 +189,130 @@ async def test_get_current_user_jwt_without_roles_falls_back():
     assert user.name == "No Roles User"
 
 
+# --- GL3: token roles must be bound to the proxy-asserted identity ---
+
+@pytest.mark.asyncio
+async def test_get_current_user_jwt_identity_match_grants_roles():
+    """A verified token whose subject matches X-Auth-Request-Email keeps its roles."""
+    token = _make_jwt({"roles": ["gateway_user", "gateway_admin"], "name": "Test Admin"})
+    request = _make_request(email="admin@company.com", auth_header=f"Bearer {token}")
+
+    mock_signing_key = MagicMock()
+    mock_signing_key.key = "fake-key"
+    mock_jwks = MagicMock()
+    mock_jwks.get_signing_key_from_jwt.return_value = mock_signing_key
+
+    mock_settings = _mock_settings(trusted_proxy_ips="172.18.0.3")
+    mock_settings.sso_jwks_url = "https://login.microsoftonline.com/tenant/discovery/v2.0/keys"
+    mock_settings.sso_audience = "api://gateway"
+
+    decoded_claims = {
+        "roles": ["gateway_user", "gateway_admin"],
+        "name": "Test Admin",
+        "preferred_username": "admin@company.com",
+    }
+
+    with patch("app.auth.sso.get_settings", return_value=mock_settings):
+        with patch("app.auth.sso._get_jwks_client", return_value=mock_jwks):
+            with patch("app.auth.sso.jwt.decode", return_value=decoded_claims):
+                user = await get_current_user(request)
+    assert user.is_admin is True
+    assert "gateway_admin" in user.roles
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_jwt_identity_match_case_insensitive():
+    """Identity binding ignores case, like the rest of the email handling."""
+    token = _make_jwt({"roles": ["gateway_admin"]})
+    request = _make_request(email="Admin@Company.com", auth_header=f"Bearer {token}")
+
+    mock_signing_key = MagicMock()
+    mock_signing_key.key = "fake-key"
+    mock_jwks = MagicMock()
+    mock_jwks.get_signing_key_from_jwt.return_value = mock_signing_key
+
+    mock_settings = _mock_settings(trusted_proxy_ips="172.18.0.3")
+    mock_settings.sso_jwks_url = "https://login.microsoftonline.com/tenant/discovery/v2.0/keys"
+    mock_settings.sso_audience = "api://gateway"
+
+    decoded_claims = {"roles": ["gateway_admin"], "preferred_username": "admin@company.com"}
+
+    with patch("app.auth.sso.get_settings", return_value=mock_settings):
+        with patch("app.auth.sso._get_jwks_client", return_value=mock_jwks):
+            with patch("app.auth.sso.jwt.decode", return_value=decoded_claims):
+                user = await get_current_user(request)
+    assert user.is_admin is True
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_jwt_identity_mismatch_rejected():
+    """GL3: a valid token whose subject differs from the header email is rejected (403).
+
+    Without this the roles/name of one principal's token would attach to another
+    principal's header identity — privilege confusion and audit-log forgery.
+    """
+    from fastapi import HTTPException
+
+    token = _make_jwt({"roles": ["gateway_admin"], "name": "Someone Else"})
+    request = _make_request(email="admin@company.com", auth_header=f"Bearer {token}")
+
+    mock_signing_key = MagicMock()
+    mock_signing_key.key = "fake-key"
+    mock_jwks = MagicMock()
+    mock_jwks.get_signing_key_from_jwt.return_value = mock_signing_key
+
+    mock_settings = _mock_settings(trusted_proxy_ips="172.18.0.3")
+    mock_settings.sso_jwks_url = "https://login.microsoftonline.com/tenant/discovery/v2.0/keys"
+    mock_settings.sso_audience = "api://gateway"
+
+    decoded_claims = {
+        "roles": ["gateway_admin"],
+        "name": "Someone Else",
+        "preferred_username": "attacker@evil.com",
+    }
+
+    with patch("app.auth.sso.get_settings", return_value=mock_settings), \
+         patch("app.auth.sso._get_jwks_client", return_value=mock_jwks), \
+         patch("app.auth.sso.jwt.decode", return_value=decoded_claims), \
+         patch("app.auth.sso._ADMIN_EMAILS", {"admin@company.com"}), \
+         patch("app.alerting.service.fire_alert", new_callable=lambda: _AsyncNoop()):
+        with pytest.raises(HTTPException) as exc:
+            await get_current_user(request)
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail["error"]["code"] == "identity_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_jwt_mismatch_in_email_claim_rejected():
+    """Mismatch is detected in the `email` claim too, not only preferred_username."""
+    from fastapi import HTTPException
+
+    token = _make_jwt({"roles": ["gateway_admin"]})
+    request = _make_request(email="admin@company.com", auth_header=f"Bearer {token}")
+
+    mock_signing_key = MagicMock()
+    mock_signing_key.key = "fake-key"
+    mock_jwks = MagicMock()
+    mock_jwks.get_signing_key_from_jwt.return_value = mock_signing_key
+
+    mock_settings = _mock_settings(trusted_proxy_ips="172.18.0.3")
+    mock_settings.sso_jwks_url = "https://login.microsoftonline.com/tenant/discovery/v2.0/keys"
+    mock_settings.sso_audience = "api://gateway"
+
+    decoded_claims = {"roles": ["gateway_admin"], "email": "victim@company.com"}
+
+    with patch("app.auth.sso.get_settings", return_value=mock_settings), \
+         patch("app.auth.sso._get_jwks_client", return_value=mock_jwks), \
+         patch("app.auth.sso.jwt.decode", return_value=decoded_claims), \
+         patch("app.alerting.service.fire_alert", new_callable=lambda: _AsyncNoop()):
+        with pytest.raises(HTTPException) as exc:
+            await get_current_user(request)
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail["error"]["code"] == "identity_mismatch"
+
+
 # --- Trusted proxy IP validation (CWE-345 mitigation) ---
 
 @pytest.mark.asyncio
