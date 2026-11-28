@@ -28,11 +28,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.alerting.service import fire_alert
 from app.config.settings import get_settings
 from app.database import get_db
 from app.posture.agents import SigningUnavailableError, build_signed_list
 from app.posture.canonical import canonical_json, sha256_hex, strip_timestamps
-from app.posture.events import PROJECTION_VERSION, build_event_stream
+from app.posture.events import MAX_EVENTS, PROJECTION_VERSION, build_event_stream
 from app.posture.inventory import build_inventory
 
 logger = logging.getLogger(__name__)
@@ -215,28 +216,30 @@ async def _chain_instance(db: AsyncSession) -> str:
         return "0"
 
 
-async def _chain_epoch(db: AsyncSession) -> str:
+async def _chain_epoch(db: AsyncSession, *, namespace: str) -> str:
     """Hodnota `X-Posture-Chain-Epoch` (kontrakt 0.2.0).
 
-    Tri slozky, kazda meni VSECHNY record_hashe nebo identitu retezce: nonce
-    teto DB (cerstva/obnovena instance), verze projekce (zmena tvaru tela
-    udalosti) a pocitadlo purge nejstarsich `audit_records`. Konzument na
-    zmenu re-ankoruje misto falesneho poplachu o manipulaci.
+    Ctyri slozky, kazda meni VSECHNY record_hashe nebo identitu retezce: nonce
+    teto DB (cerstva/obnovena instance), `posture_namespace` (vstupuje do URN,
+    takze jeho zmena prepise tool/model/enforcement id — audit X1), verze
+    projekce (zmena tvaru tela udalosti) a pocitadlo epochy (purge nejstarsich
+    `audit_records`, prejmenovani/smazani MCP serveru). Konzument na zmenu
+    re-ankoruje misto falesneho poplachu o manipulaci.
     """
     from sqlalchemy import text
 
     instance = await _chain_instance(db)
-    purge_epoch = 0
+    epoch_counter = 0
     try:
         row = (await db.execute(
             text("select value from system_config where key = :k"),
             {"k": _CHAIN_EPOCH_KEY},
         )).first()
         if row and row[0] is not None:
-            purge_epoch = int(str(row[0]).strip('"'))
+            epoch_counter = int(str(row[0]).strip('"'))
     except Exception:  # pragma: no cover — tabulka muze chybet pred migraci
         logger.warning("system_config nelze cist — chain epoch degraduje na 0")
-    return f"{instance}.{PROJECTION_VERSION}.{purge_epoch}"
+    return f"{instance}.{namespace}.{PROJECTION_VERSION}.{epoch_counter}"
 
 
 @router.get("/events", summary="Hash-chained posture events (JSONL)")
@@ -250,9 +253,16 @@ async def get_posture_events(
         db, namespace=settings.posture_namespace, since=since
     )
     lines = "".join(canonical_json(event) + "\n" for event in events)
-    headers = {"X-Posture-Chain-Epoch": await _chain_epoch(db)}
+    headers = {"X-Posture-Chain-Epoch": await _chain_epoch(db, namespace=settings.posture_namespace)}
     if truncated:
         headers["X-Posture-Events-Truncated"] = "true"
+        # The read-time window (MAX_EVENTS) is full: newer events are NOT in the
+        # feed. The header tells the consumer, but an operator should know too —
+        # fire_alert is rate-limited, so a hot read path cannot spam (audit G8).
+        await fire_alert(
+            "posture_feed_truncated",
+            {"namespace": settings.posture_namespace, "max_events": MAX_EVENTS},
+        )
     return PlainTextResponse(
         content=lines, media_type="application/x-ndjson", headers=headers
     )

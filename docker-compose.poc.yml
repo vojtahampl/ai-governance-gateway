@@ -27,7 +27,7 @@ services:
     # fetches exactly this tag; verify it per docs/UPGRADE.md. The `build:`
     # block below still builds from source when you'd rather. GATEWAY_VERSION
     # overrides the tag (keep it in lockstep with the version you verified).
-    image: ghcr.io/vojtahampl/ai-governance-gateway:${GATEWAY_VERSION:-v2.2.1}
+    image: ghcr.io/vojtahampl/ai-governance-gateway:${GATEWAY_VERSION:-v2.2.3}
     logging: *default-logging
     build:
       context: .

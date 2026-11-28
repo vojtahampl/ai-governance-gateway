@@ -494,12 +494,14 @@ def test_events_nesou_chain_epoch_hlavicku():
         r = client.get(
             "/posture/events", headers=_auth(), params={"since": "1970-01-01T00:00:00Z"}
         )
-    # Epoch = "<instance-nonce>.<projection>.<purge-counter>"; the instance
-    # nonce is minted once and stored, so a fresh/restored DB re-anchors
-    # consumers while a purge or projection bump still changes the suffix.
+    # Epoch = "<instance-nonce>.<namespace>.<projection>.<counter>"; the
+    # namespace is part of it because it feeds the URNs (audit X1), the
+    # instance nonce re-anchors a fresh/restored DB, and the counter moves on a
+    # purge or an MCP rename/delete.
     epoch = r.headers["X-Posture-Chain-Epoch"]
-    instance, projection, purge = epoch.rsplit(".", 2)
-    assert instance and projection == str(PROJECTION_VERSION) and purge == "0"
+    instance, namespace, projection, counter = epoch.rsplit(".", 3)
+    assert instance and projection == str(PROJECTION_VERSION) and counter == "0"
+    assert namespace == "gateway"  # settings.posture_namespace default
     assert "X-Posture-Events-Truncated" not in r.headers
 
     db.config["posture.chain_epoch"] = "3"
@@ -507,21 +509,29 @@ def test_events_nesou_chain_epoch_hlavicku():
         r = client.get(
             "/posture/events", headers=_auth(), params={"since": "1970-01-01T00:00:00Z"}
         )
-    # Same instance nonce, purge counter advanced to 3.
-    assert r.headers["X-Posture-Chain-Epoch"] == f"{instance}.{PROJECTION_VERSION}.3"
+    # Same instance nonce + namespace, counter advanced to 3.
+    assert r.headers["X-Posture-Chain-Epoch"] == f"{instance}.{namespace}.{PROJECTION_VERSION}.3"
 
 
 def test_plne_okno_hlasi_truncated(monkeypatch):
-    """Plny LIMIT znamena mozna chybejici NOVE udalosti — to musi byt videt (N3)."""
+    """Plny LIMIT znamena mozna chybejici NOVE udalosti — hlavicka i alert (N3/G8)."""
+    import app.api.v1.posture as posture_mod
     import app.posture.events as events_mod
 
     monkeypatch.setattr(events_mod, "MAX_EVENTS", 2)
+    fired: list[str] = []
+
+    async def _capture(event_type, payload):
+        fired.append(event_type)
+
+    monkeypatch.setattr(posture_mod, "fire_alert", _capture)
     db = _Db(records=[_Record(1), _Record(2), _Record(3)])
     with TestClient(_app(db)) as client:
         r = client.get(
             "/posture/events", headers=_auth(), params={"since": "1970-01-01T00:00:00Z"}
         )
     assert r.headers.get("X-Posture-Events-Truncated") == "true"
+    assert "posture_feed_truncated" in fired  # audit G8: operator is alerted
 
 
 def test_podepsany_seznam_nese_jen_registrovana_urn(signing_key):

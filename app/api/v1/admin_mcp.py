@@ -1,10 +1,11 @@
 """MCP governance admin endpoints — server registry CRUD, tool policies, stats."""
 
 import logging
+import re
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,10 +20,28 @@ from app.mcp.registry import (
     register_server,
     update_server,
 )
+from app.posture.events import bump_posture_chain_epoch
 from app.security.ssrf import SSRFValidationError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/admin/mcp", tags=["admin-mcp"])
+
+# An MCP server may only borrow a process env var whose name is explicitly
+# namespaced for MCP credentials. Without this, an admin could point
+# `credential_env_key` at AUDIT_HMAC_KEY, SECRET_KEY, a provider key or
+# DATABASE_URL and have the proxy forward that secret to an attacker-chosen
+# URL as a Bearer token (audit G2). The operator provisions MCP creds as
+# e.g. MCP_CRED_SERVICENOW=...; nothing else is selectable.
+_MCP_CRED_ENV_RE = re.compile(r"^MCP_CRED_[A-Z0-9_]+$")
+
+
+def _validate_credential_env_key(value: str | None) -> str | None:
+    if value is not None and not _MCP_CRED_ENV_RE.match(value):
+        raise ValueError(
+            "credential_env_key must match ^MCP_CRED_[A-Z0-9_]+$ "
+            "(only MCP_CRED_* process variables may be forwarded)"
+        )
+    return value
 
 
 # --- Request/Response Models ---
@@ -38,6 +57,8 @@ class RegisterServerRequest(BaseModel):
     max_result_size_bytes: int = Field(default=10_485_760, ge=1024, le=104_857_600)
     reason: str | None = Field(default=None, max_length=500)
 
+    _ck = field_validator("credential_env_key")(_validate_credential_env_key)
+
 
 class UpdateServerRequest(BaseModel):
     name: str | None = Field(default=None, max_length=100)
@@ -49,6 +70,8 @@ class UpdateServerRequest(BaseModel):
     credential_env_key: str | None = Field(default=None, max_length=100)
     max_result_size_bytes: int | None = Field(default=None, ge=1024, le=104_857_600)
     enabled: bool | None = None
+
+    _ck = field_validator("credential_env_key")(_validate_credential_env_key)
     reason: str | None = Field(default=None, max_length=500)
 
 
@@ -140,7 +163,8 @@ async def create_server(
         entity_id=server.id,
         action="create",
         admin_user_id=operator.email,
-        changes={"name": body.name, "url": body.url, "trust_level": body.trust_level},
+        changes={"name": body.name, "url": body.url, "trust_level": body.trust_level,
+                 "credential_env_key": body.credential_env_key},
         reason=body.reason,
     ))
     await db.commit()
@@ -192,6 +216,13 @@ async def update_server_endpoint(
     await db.commit()
     get_config_store().invalidate("mcp_servers")
 
+    # Renaming a server changes the `tool_id` of its HISTORICAL posture events
+    # (events derive tool_id from the current name), which rewrites every later
+    # record hash. Bump the chain epoch so consumers re-anchor instead of
+    # reading it as tail truncation (audit X1).
+    if "name" in updates:
+        await bump_posture_chain_epoch(db, reason=f"mcp server {server_id} renamed")
+
     return {"server": _server_to_dict(server)}
 
 
@@ -213,6 +244,10 @@ async def delete_server_endpoint(
         changes={},
     ))
     await db.commit()
+
+    # Deletion drops the server name, so its historical events' tool_id falls
+    # back to the id string → chain rewrite. Bump the epoch (audit X1).
+    await bump_posture_chain_epoch(db, reason=f"mcp server {server_id} deleted")
 
     return {"ok": True}
 

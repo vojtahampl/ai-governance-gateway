@@ -104,6 +104,7 @@ async def validate_url_runtime(url: str) -> str:
     if not addrinfo:
         raise SSRFResolutionError(f"No DNS records found for '{hostname}'")
 
+    validated_ip = ""
     for family, _type, _proto, _canonname, sockaddr in addrinfo:
         # AF_INET6 sockaddr is a 4-tuple, so typeshed widens element 0 to
         # `str | int`; for both families it is always the address string.
@@ -112,5 +113,11 @@ async def validate_url_runtime(url: str) -> str:
             raise SSRFValidationError(
                 f"DNS for '{hostname}' resolved to private IP {ip_str} — possible DNS rebinding attack"
             )
+        if not validated_ip:
+            validated_ip = ip_str
 
-    return url
+    # Return the validated IP so the caller can connect to THAT address instead
+    # of resolving the name a second time — closing the check-then-connect DNS
+    # rebinding window for plaintext requests (audit G9). For TLS, a rebind to a
+    # different IP also fails certificate validation against the hostname.
+    return validated_ip

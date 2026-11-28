@@ -25,8 +25,12 @@ deployment, not from aspiration.
 - **Secure defaults**: CORS off unless configured; `LOG_LEVEL=INFO`;
   API docs disabled in production; CSRF header required on mutations;
   security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy) on all
-  responses; SSRF validation (incl. DNS-rebinding re-check at send time) on
-  outbound webhooks.
+  responses; SSRF validation on outbound webhooks and MCP calls — the host is
+  resolved and its IP checked against private ranges immediately before each
+  request, and for the MCP proxy a plaintext (`http://`) call is then pinned to
+  that validated IP so a DNS rebind between check and connect cannot redirect
+  it; a TLS (`https://`) rebind to another IP fails certificate validation
+  against the hostname.
 - **Log hygiene**: a structlog processor strips e-mail-shaped and
   secret-shaped values from log output.
 

@@ -205,3 +205,40 @@ async def _declared_agents(db: AsyncSession) -> dict[str, tuple[str, bool]]:
         logger.warning("agent_declarations nelze cist — agent_id bude null", exc_info=True)
         return {}
     return {str(row[0]): (str(row[1]), bool(row[2])) for row in rows}
+
+
+POSTURE_CHAIN_EPOCH_KEY = "posture.chain_epoch"
+
+
+async def bump_posture_chain_epoch(db: AsyncSession, *, reason: str) -> None:
+    """Increment the read-time posture chain epoch so stateful consumers
+    re-anchor instead of reading a legitimately-rebuilt chain as tampering.
+
+    Called whenever something changes the bytes the chain is computed over but
+    is NOT a tampering event: retention purge, and — because the event stream
+    derives `tool_id` from the CURRENT MCP server name (audit X1) — renaming or
+    deleting an MCP server. The consumer sees an epoch change and re-anchors
+    from genesis with a warning, never a false "tail truncation".
+    """
+    from sqlalchemy import text
+
+    try:
+        await db.execute(
+            text(
+                "insert into system_config (key, value) "
+                "values (:k, to_jsonb(cast('1' as text))) "
+                "on conflict (key) do update set value = "
+                "to_jsonb(cast(cast(trim(both '\"' from system_config.value::text) "
+                "as integer) + 1 as text))"
+            ),
+            {"k": POSTURE_CHAIN_EPOCH_KEY},
+        )
+        await db.commit()
+        logger.info("Posture chain epoch bumped (%s)", reason)
+    except Exception:
+        await db.rollback()
+        logger.critical(
+            "POSTURE CHAIN EPOCH BUMP FAILED (%s) — posture consumers with "
+            "stored state will read the rebuilt chain as tampering",
+            reason, exc_info=True,
+        )

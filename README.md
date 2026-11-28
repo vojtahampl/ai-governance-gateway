@@ -221,7 +221,7 @@ regulatory assessment for you, and does not claim to.
 Every number below is one command away from verification:
 
 ```
-Tests:          866 test functions in 56 files     (grep -rE '^\s*(async )?def test_' tests/ --include='*.py' | wc -l)
+Tests:          881 test functions in 58 files     (grep -rE '^\s*(async )?def test_' tests/ --include='*.py' | wc -l)
 Migrations:      27 Alembic revisions              (ls migrations/versions/*.py | wc -l)
 Services:         4 core + 3 demo + 1 optional     (docker compose config --services)
 Providers:        4 (OpenAI, Anthropic, Azure OpenAI, Ollama)

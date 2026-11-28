@@ -43,15 +43,15 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       # Install from the lock with enforced hashes. Previously
       # `pip install -e ".[dev]"` over `>=` ranges — CI tested a different
@@ -93,7 +93,7 @@ jobs:
 
       - name: Upload SBOM
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: sbom
           path: sbom.json
@@ -131,7 +131,7 @@ jobs:
       # what can be acted on; an unfixable base-image CVE would otherwise
       # block every merge and train everyone to bypass the gate.
       - name: Container image scan
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: 'image'
           image-ref: 'ai-governance-gateway:ci'
@@ -141,7 +141,7 @@ jobs:
 
       # Secret detection over the repo — low false-positive rate, so it may block.
       - name: Secret scan
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -189,7 +189,7 @@ jobs:
   secret-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: gitleaks (worktree, enforcing)
         run: |
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz \
@@ -198,6 +198,20 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           # git mode nad shallow checkoutem = presne tracked obsah HEAD
           /tmp/gitleaks detect --source . --no-banner --config .gitleaks.toml
+
+  # Real-identifier gate (G4): block any e-mail/UPN outside the reviewed
+  # synthetic allowlist. Catches a reintroduced real tenant UPN
+  # (*.onmicrosoft.com) or a real company contact address — the exact classes
+  # the 2026-11-28 audit found. Stdlib only, scans the tracked worktree.
+  identifier-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: scan worktree for real identifiers
+        run: python3 scripts/identifier_scan.py
 
   # Upgrade path N-1 -> N: CI used to migrate only an EMPTY database, so
   # "all migrations green" said nothing about upgrading an existing
@@ -222,11 +236,11 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # tags are the point of this job
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
 
@@ -237,9 +251,24 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/test
         run: |
-          PREV_TAG=$(git tag --sort=-v:refname | head -1)
+          # GL2: the previous release is the newest tag that is NOT the commit
+          # under test. `head -1` alone meant that on a commit which already
+          # carries a release tag (e.g. CI re-run on a tagged HEAD) we migrated
+          # vX -> vX and proved nothing about a real N-1 -> N upgrade. Skip every
+          # tag pointing at HEAD, then take the newest remaining.
+          HEAD_TAGS=$(git tag --points-at HEAD)
+          PREV_TAG=""
+          for tag in $(git tag --sort=-v:refname); do
+            skip=""
+            for head_tag in $HEAD_TAGS; do
+              [ "$tag" = "$head_tag" ] && skip=1 && break
+            done
+            [ -n "$skip" ] && continue
+            PREV_TAG="$tag"
+            break
+          done
           if [ -z "$PREV_TAG" ]; then
-            echo "no tags yet — nothing to upgrade from; job passes vacuously"
+            echo "no earlier tag distinct from HEAD — nothing to upgrade from; job passes vacuously"
             exit 0
           fi
           echo "previous tag: $PREV_TAG"

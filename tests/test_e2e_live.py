@@ -11,9 +11,10 @@ import pytest
 
 BASE = "http://localhost:8000"
 
-# Use the admin email configured in GATEWAY_ADMIN_EMAILS
-ADMIN_EMAIL = "vhampl@vhampl.onmicrosoft.com"
-VIEWER_EMAIL = "viewer@test.com"  # would need GATEWAY_VIEWER_EMAILS configured
+# Synthetic placeholders — the real admin email is configured out-of-band in
+# GATEWAY_ADMIN_EMAILS (see scripts/run-e2e.sh); never hard-code a real tenant UPN.
+ADMIN_EMAIL = "admin@example.com"
+VIEWER_EMAIL = "viewer@example.com"  # would need GATEWAY_VIEWER_EMAILS configured
 
 
 def admin_headers():
