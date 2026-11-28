@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.service import AuditContext, write_audit_record
 from app.auth.service import authenticate, extract_bearer_token
 from app.database import get_db
-from app.exceptions import AuthenticationError, AuthorizationError
+from app.exceptions import AuthenticationError, AuthorizationError, ContainmentError
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -83,6 +83,12 @@ async def mcp_tool_call(
         client = await authenticate(raw_key, db)
         audit_ctx.client_id = str(client.id)
         audit_ctx.key_prefix = client.key_prefix
+
+        # Containment (audit 2G1): `halted` must stop MCP tool calls too, before
+        # any forwarding to the MCP server.
+        from app.governance import containment as _containment
+
+        await _containment.enforce(db, str(client.id))
 
         if client.is_admin:
             raise AuthorizationError("Admin API keys cannot be used for MCP tool calls")
@@ -297,6 +303,26 @@ async def mcp_tool_call(
         sec_output_result = scan_security(sec_output_messages, sec_output_classifications)
         audit_ctx.security_risk_level = sec_output_result.risk_level
 
+        # The tool OUTPUT is the indirect-prompt-injection channel, so the same
+        # policy that gates the INPUT must gate it (audit 2G4): previously the
+        # output verdict was only audited, and a "critical injection" result was
+        # still returned to the client with 200.
+        if sec_output_result.risk_level in ("high", "critical"):
+            from app.security.policy import evaluate_policy
+
+            sec_out_decision = evaluate_policy(sec_output_result)
+            audit_ctx.security_action = sec_out_decision.action
+            if sec_out_decision.action == "block":
+                audit_ctx.status = "mcp_security_block_output"
+                audit_ctx.http_status = 400
+                audit_ctx.mcp_result_status = "security_block_output"
+                audit_ctx.latency_ms = int((time.monotonic() - start_time) * 1000)
+                await write_audit_record(audit_ctx, db)
+                raise HTTPException(
+                    status_code=400,
+                    detail={"error": {"code": "MCP_SECURITY_BLOCK_OUTPUT", "message": "Tool result blocked: prompt injection detected in the output (INV-06)", "request_id": gateway_request_id}},
+                )
+
         # === Step 10: DLP output scan (INV-03) ===
         if isinstance(tool_result, (dict, list)):
             dlp_output_result = await scan_json_recursive(tool_result, location="mcp_output", db=db)
@@ -351,6 +377,17 @@ async def mcp_tool_call(
         return response
 
     except HTTPException:
+        raise
+    except ContainmentError:
+        # Containment halts the MCP path too (audit 2G1); audit it and let the
+        # global ContainmentError handler shape the 503 service_contained.
+        audit_ctx.status = "mcp_service_contained"
+        audit_ctx.http_status = 503
+        audit_ctx.latency_ms = int((time.monotonic() - start_time) * 1000)
+        try:
+            await write_audit_record(audit_ctx, db)
+        except Exception:
+            logger.critical("Failed to write MCP containment audit record")
         raise
     except AuthenticationError:
         audit_ctx.status = "auth_error"

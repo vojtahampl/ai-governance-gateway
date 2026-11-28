@@ -41,13 +41,35 @@ class SSRFResolutionError(SSRFValidationError):
     chybu na HTTP klientovi, misto aby pozadavek odmitl jako SSRF."""
 
 
+#: NAT64 well-known prefix (RFC 6052): the low 32 bits embed an IPv4 address.
+_NAT64_PREFIX = ipaddress.ip_network("64:ff9b::/96")
+
+
 def _is_private_ip(ip_str: str) -> bool:
-    """Check if an IP address falls within blocked private/reserved ranges."""
+    """True for any address a server-side request must not reach (audit 2G3).
+
+    `not is_global` catches loopback, private, link-local, multicast, reserved,
+    benchmarking and unspecified ranges in one rule (the previous enumerated
+    blocklist missed 224.0.0.0/4, 240.0.0.0/4 and the IPv6 forms). IPv4-mapped
+    IPv6 (``::ffff:127.0.0.1``), 6to4 (``2002::/16``) and NAT64 (``64:ff9b::/96``)
+    are unwrapped first so an embedded loopback/metadata address is judged on
+    the IPv4 it actually reaches.
+    """
     try:
         addr = ipaddress.ip_address(ip_str)
     except ValueError:
-        return True  # unparseable = blocked
-    return any(addr in network for network in _BLOCKED_NETWORKS)
+        return True  # unparseable = blocked (fail closed)
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        elif addr.sixtofour is not None:
+            addr = addr.sixtofour
+        elif addr in _NAT64_PREFIX:
+            addr = ipaddress.ip_address(int(addr) & 0xFFFFFFFF)
+    # `is_global` covers private/loopback/link-local/unspecified, but IPv4
+    # multicast (224.0.0.0/4) reports is_global, so call it out explicitly;
+    # is_reserved (e.g. 240.0.0.0/4) is belt-and-suspenders.
+    return not addr.is_global or addr.is_multicast or addr.is_reserved
 
 
 def validate_url_format(url: str) -> str:
