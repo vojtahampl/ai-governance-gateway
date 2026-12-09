@@ -36,7 +36,7 @@ dependencies = [
     "httpx>=0.28.0,<1",
     "python-multipart>=0.0.32,<1",
     "defusedxml>=0.7.0,<1",
-    "cryptography>=50.0.0,<51",
+    "cryptography>=50.0.0,<52",
     # Sonda `probe_ci_enforcement` parsuje workflow, takze PyYAML uz neni jen
     # tranzitivni zavislost. Nedeklarovany import je presne to, co pozdeji tise
     # spadne pri zmene jine zavislosti.
